@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name">Tablet Pen</string>
+    <string name="tools">Tools</string>
+    <string name="hide_tools">Hide tools</string>
+    <string name="more">More</string>
+    <string name="wait_tablet">Waiting for your PC</string>
+    <string name="usb_hint">Connect your tablet to the PC with a USB data cable.</string>
+    <string name="wifi_hint">Open Tablet Pen on the paired PC on the same Wi-Fi network.</string>
+    <string name="connecting">Starting the mirror and connecting the pen.</string>
+    <string name="retry">Retry mirror</string>
+    <string name="setup">Connection help</string>
+    <string name="paused">Pen paused. The mirror is still live.</string>
+    <string name="debug_off">USB debugging is off. Turn it on in Developer options.</string>
+    <string name="wifi_error">This PC and tablet could not verify their Wi-Fi pairing.</string>
+</resources>

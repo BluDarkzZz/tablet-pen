@@ -1,0 +1,24 @@
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
+  <data name="Device" xml:space="preserve"><value>Device</value></data>
+  <data name="Display" xml:space="preserve"><value>Display</value></data>
+  <data name="Video" xml:space="preserve"><value>Video</value></data>
+  <data name="Pen" xml:space="preserve"><value>Pen</value></data>
+  <data name="Express keys" xml:space="preserve"><value>Express keys</value></data>
+  <data name="Advanced" xml:space="preserve"><value>Advanced</value></data>
+  <data name="Connection" xml:space="preserve"><value>Connection</value></data>
+  <data name="SetupUsb" xml:space="preserve"><value>Unlock your tablet and connect a USB data cable. In Android Developer options, turn on USB debugging.</value></data>
+  <data name="SetupAllow" xml:space="preserve"><value>On the tablet, tap Allow in the USB debugging prompt. The companion remembers this tablet and installs the drawing app.</value></data>
+  <data name="SetupPen" xml:space="preserve"><value>In Pen Inspector, draw a stroke from light to firm. Watch the Windows pressure value rise while the stroke gets wider.</value></data>
+  <data name="Paused" xml:space="preserve"><value>Pen paused. The mirror is still live.</value></data>
+  <data name="MissingAdb" xml:space="preserve"><value>Windows could not find Android Debug Bridge.</value></data>
+  <data name="MissingMonitor" xml:space="preserve"><value>The selected monitor is disconnected.</value></data>
+  <data name="Authorize" xml:space="preserve"><value>Unlock your tablet and allow USB debugging for this PC.</value></data>
+  <data name="WifiError" xml:space="preserve"><value>This PC and tablet could not verify their Wi-Fi pairing.</value></data>
+  <data name="MirrorOnlyError" xml:space="preserve"><value>The pen is connected. The mirror could not start.</value></data>
+  <data name="Waiting" xml:space="preserve"><value>Waiting for your tablet. Connect it with a USB data cable.</value></data>
+  <data name="Connecting" xml:space="preserve"><value>Starting the mirror and connecting the pen.</value></data>
+</root>

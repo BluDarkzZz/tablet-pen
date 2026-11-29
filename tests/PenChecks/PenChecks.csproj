@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <PlatformTarget>x64</PlatformTarget>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../windows/TabletPen/Wire.cs" Link="Wire.cs"/>
+    <Compile Include="../../windows/TabletPen/DrawingKeys.cs" Link="DrawingKeys.cs"/>
+    <Compile Include="../../windows/TabletPen/PenSession.cs" Link="PenSession.cs"/>
+    <Compile Include="../../windows/TabletPen/NativePen.cs" Link="NativePen.cs"/>
+    <Compile Include="../../windows/TabletPen/InspectorData.cs" Link="InspectorData.cs"/>
+    <Compile Include="../../windows/TabletPen/PenInspector.cs" Link="PenInspector.cs"/>
+    <Compile Include="../../windows/TabletPen/AlignmentTest.cs" Link="AlignmentTest.cs"/>
+    <Compile Include="../../windows/TabletPen/PenServer.cs" Link="PenServer.cs"/>
+    <Compile Include="../../windows/TabletPen/VideoServer.cs" Link="VideoServer.cs"/>
+    <Compile Include="../../windows/TabletPen/MirrorGeometry.cs" Link="MirrorGeometry.cs"/>
+    <Compile Include="../../windows/TabletPen/MonitorCapture.cs" Link="MonitorCapture.cs"/>
+    <Compile Include="../../windows/TabletPen/VideoFlvReader.cs" Link="VideoFlvReader.cs"/>
+    <Compile Include="../../windows/TabletPen/UsbAdb.cs" Link="UsbAdb.cs"/>
+    <Compile Include="../../windows/TabletPen/WifiPair.cs" Link="WifiPair.cs"/>
+    <Compile Include="../../windows/TabletPen/UsbSettings.cs" Link="UsbSettings.cs"/>
+  </ItemGroup>
+</Project>

@@ -1,0 +1,7 @@
+<resources>
+    <style name="TabletTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#8EE0CF</item>
+        <item name="android:windowBackground">#101C25</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+</resources>
