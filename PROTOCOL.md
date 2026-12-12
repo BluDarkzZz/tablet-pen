@@ -88,6 +88,12 @@ P and R append four big-endian int32s to the v2 fields, in order. These carry th
 
 Type 3 identifies the selected codec in its last field. AVC type 0 retains the v2 split SPS/PPS layout. HEVC type 0 is the concatenated Annex B VPS, SPS and PPS for Android's `csd-0`. Each v3 type 1 or 2 payload starts with an int64 host send time (Unix milliseconds) and int32 encoder output sequence, both big-endian, followed by an Annex B access unit. Every type 1 includes its parameter sets. The record timestamp is the capture time. Flush and reconfigure on a new view, and resume mapped pen input on the new view's first rendered frame. The TPEN protocol and the TLS pairing are independent of codec selection. [Android codec-specific data](https://developer.android.com/reference/android/media/MediaCodec) · [FFmpeg enhanced FLV framing](https://ffmpeg.org/doxygen/trunk/libavformat_2flvenc_8c_source.html)
 
+## Optional drawing controls on TPEN v4
+
+A tablet can send a 64-byte heartbeat with ASCII `TPK1` at bytes 8–11 and zeros elsewhere. Older companions treat it as an ordinary heartbeat. Only after this request may Windows report focus state 4 (Clip Studio Paint) or 5 (Krita). Legacy states 0 and 1 still work. Extended shortcuts 11–13 are tap-only and select Pen, Eyedropper and Selection in Clip Studio Paint.
+
+After receiving state 4 or 5, Android can send a touch record of type 9. Byte 1 is begin (0), move (1), end (2) or cancel (3). Bytes 2–3 hold the unsigned big-endian view ID. Bytes 4–19 hold two normalized x/y float pairs in stable pointer-ID order. Remaining bytes are zero. End and cancel use the last accepted positions. Windows requires an active drawing app and a matching view. It releases contacts on focus loss, pause, view changes, pen down or disconnect.
+
 ## Video v2 and pen v4
 
 TVID v2 uses the same local or TLS channel and three clock probes as v1. Its eight-byte hello is `54 56 49 44 00 02 00 00`. After the probes Windows sends four big-endian int32s giving physical monitor width, height, active refresh rate in Hz and initial resolution preference (0 Auto or 720). A saved tablet choice takes precedence.

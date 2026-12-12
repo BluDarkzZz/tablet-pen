@@ -49,6 +49,7 @@ class PenActivity : Activity(), SurfaceHolder.Callback {
     private var previousDisplay: TabletDisplay? = null
 
     private lateinit var card: LinearLayout
+    private lateinit var backdrop: StudioBackdrop
     private lateinit var stateTitle: TextView
     private lateinit var stateHint: TextView
     private lateinit var stateAction: Button
@@ -70,26 +71,36 @@ class PenActivity : Activity(), SurfaceHolder.Callback {
         pad = PenPad(this, transport, PressureCurve.decode(prefs.getString("pressure", null)), {
             if(::card.isInitialized){ connectionCard(); publish() }
         }) {
-            toolbar.setAvailable(it)
+            toolbar.setAvailable(it,pad.profile)
         }
         pad.showStats=prefs.getBoolean("showStats",false)
-        toolbar = DrawingToolbar(this,pad::shortcut,::wifiSettings,::mirrorSettings,::pressureSettings,::publish) { pad.showStats=it }
+        toolbar = DrawingToolbar(this,pad::shortcut,::wifiSettings,::mirrorSettings,::pressureSettings,::publish,
+            { pad.gestures=it }) { pad.showStats=it }
         root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         picture = SurfaceView(this)
         root.addView(picture, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+        backdrop=StudioBackdrop(this)
+        root.addView(backdrop,FrameLayout.LayoutParams(-1,-1))
         root.addView(pad, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         picture.holder.addCallback(this)
         root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> displayChanged() }
         pad.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> enablePen() }
         root.addView(toolbar,FrameLayout.LayoutParams(-2,-2,Gravity.LEFT or Gravity.CENTER_VERTICAL))
         card=LinearLayout(this).apply {
-            orientation=LinearLayout.VERTICAL; background=glass(); setPadding(dp(24),dp(18),dp(24),dp(18))
-            elevation=dp(4).toFloat()
+            orientation=LinearLayout.VERTICAL; background=glass(); gravity=Gravity.CENTER_HORIZONTAL
+            setPadding(dp(25),dp(22),dp(25),dp(22))
+            elevation=dp(12).toFloat()
+            addView(TabletMark(context),LinearLayout.LayoutParams(dp(64),dp(48)).apply { bottomMargin=dp(14) })
         }
-        fun cardText(size:Float,color:Int)=TextView(this).also {it.textSize=size;it.setTextColor(color);card.addView(it)}
-        stateTitle=cardText(21f,Color.WHITE);stateHint=cardText(15f,0xffcfdee8.toInt())
-        stateAction=control(getString(R.string.setup));card.addView(stateAction)
-        root.addView(card,FrameLayout.LayoutParams(minOf(resources.displayMetrics.widthPixels-dp(32),dp(360)),-2,Gravity.CENTER))
+        fun cardText(size:Float,color:Int)=TextView(this).also {
+            it.textSize=size;it.setTextColor(color);it.gravity=Gravity.CENTER
+            card.addView(it,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
+        }
+        stateTitle=cardText(23f,Color.WHITE).apply { typeface=android.graphics.Typeface.create("sans-serif-medium",0) }
+        stateHint=cardText(15f,0xffcfdaef.toInt())
+        stateAction=control(getString(R.string.setup)).apply { isSelected=true }
+        card.addView(stateAction,LinearLayout.LayoutParams(-1,dp(48)).apply {topMargin=dp(10)})
+        root.addView(card,FrameLayout.LayoutParams(minOf(resources.displayMetrics.widthPixels-dp(32),dp(370)),-2,Gravity.CENTER))
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             isMotionEventSplittingEnabled = true
@@ -120,7 +131,7 @@ class PenActivity : Activity(), SurfaceHolder.Callback {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         // The tray launches this singleTop activity after restoring both USB tunnels.
-        if (resumed) restartLinks()
+        if (resumed && intent.getBooleanExtra("preferUsb",false)) restartLinks()
     }
 
     private fun restartLinks() {
@@ -317,6 +328,7 @@ class PenActivity : Activity(), SurfaceHolder.Callback {
     private fun connectionCard() {
         val ready=rendered && pad.viewId!=0 && pad.penStatus.endsWith("pen ready")
         card.visibility=if(ready && !pausedPen) View.GONE else View.VISIBLE
+        backdrop.visibility=if(rendered) View.GONE else View.VISIBLE
         if(ready) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if(card.visibility==View.GONE) {authFailed=false;return}
@@ -368,7 +380,7 @@ class PenActivity : Activity(), SurfaceHolder.Callback {
     }
     private fun remote(cmd:JSONObject) {
         val op=cmd.optString("op")
-        if(op=="pause") {pausedPen=cmd.optBoolean("value");pad.paused=pausedPen;toolbar.setAvailable(pad.canShortcut);connectionCard();return}
+        if(op=="pause") {pausedPen=cmd.optBoolean("value");pad.paused=pausedPen;toolbar.setAvailable(pad.canShortcut,pad.profile);connectionCard();return}
         if(op=="retry"){request(choice);return}
         val id=cmd.optInt("id")
         fun reply(ok:Boolean,message:String) {

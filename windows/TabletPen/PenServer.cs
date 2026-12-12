@@ -71,6 +71,8 @@ internal static class PenServer
         VideoViewport? viewport = null;
         var activeMapping = mapping;
         var keys = KritaKeyboard.Create();
+        using var touch = new CanvasTouch();
+        bool extended = false, touchFailed = false;
         string? focus = null;
         long lastFocusCheck = 0;
         void UpdateFocus(bool force)
@@ -81,10 +83,12 @@ internal static class PenServer
             if (focus == current) return;
             if (!string.IsNullOrEmpty(focus))
             {
+                touch.End(true);
                 keys.Release();
                 stream.WriteByte(0);
             }
-            if (current.Length != 0) stream.WriteByte(1);
+            if (current.Length != 0) stream.WriteByte(!extended ? (byte)1 :
+                current.Equals("CLIPStudioPaint", StringComparison.OrdinalIgnoreCase) ? (byte)4 : (byte)5);
             else if (focus == null) stream.WriteByte(0);
             focus = current;
         }
@@ -100,11 +104,11 @@ internal static class PenServer
             {
                 ReadRecord(stream, frame);
                 int pause = pauseEpoch?.Invoke() ?? 0;
-                if (pause != previousPause) { session.Release(); keys.Release(); previousPause = pause; }
+                if (pause != previousPause) { touch.End(true); session.Release(); keys.Release(); previousPause = pause; }
                 var next = mirror?.Current;
                 bool changed = version == 4 && viewport != next;
                 if (changed) {
-                    session.Release(); viewport = next;
+                    touch.End(true); session.Release(); viewport = next;
                     activeMapping = viewport?.At(mapping) ?? mapping;
                     session = new PenSession(activeMapping, native.Inject);
                 }
@@ -131,13 +135,28 @@ internal static class PenServer
                 }
                 if (version >= 2)
                 {
+                    // A v4 heartbeat with this uptime marker is a no-op for older companions.
+                    if (!extended && version == 4 && frame.AsSpan(0,8).IndexOfAnyExcept((byte)0)<0 &&
+                        frame.AsSpan(8,4).SequenceEqual("TPK1"u8) && !frame.AsSpan(12).ContainsAnyExcept((byte)0)) {
+                        extended = true; focus = null; UpdateFocus(true); continue;
+                    }
                     bool shortcut = frame[0] == DrawingCommand.Kind;
-                    UpdateFocus(shortcut);
+                    bool gesture = extended && frame[0] == TouchFrame.Kind;
+                    UpdateFocus(shortcut || (gesture && frame[1] == 0));
+                    if (gesture) {
+                        var fingers = TouchFrame.Parse(frame);
+                        if (!touchFailed && (pause & 1) == 0 && !string.IsNullOrEmpty(focus) &&
+                            viewport != null && fingers.View == viewport.Id) {
+                            try { touch.Accept(fingers, activeMapping); }
+                            catch (Win32Exception e) { touch.Dispose(); touchFailed=true; Console.WriteLine($"Canvas touch unavailable: {e.Message}"); }
+                        }
+                        continue;
+                    }
                     if (shortcut)
                     {
                         if (frame.AsSpan(Sample.Size).ContainsAnyExcept((byte)0)) throw new InvalidDataException("Invalid shortcut padding.");
-                        var command = DrawingCommand.Parse(frame.AsSpan(0, Sample.Size));
-                        if ((pause & 1) == 0 && !string.IsNullOrEmpty(focus)) keys.Accept(command);
+                        var command = DrawingCommand.Parse(frame.AsSpan(0, Sample.Size), extended);
+                        if ((pause & 1) == 0 && !string.IsNullOrEmpty(focus)) keys.Accept(command, focus.Equals("CLIPStudioPaint",StringComparison.OrdinalIgnoreCase));
                         continue;
                     }
                 }
@@ -146,6 +165,7 @@ internal static class PenServer
                 if (version == 3 && s.ViewId != 0) throw new InvalidDataException("Invalid v3 reserved bytes.");
                 if (s.Kind == Kind.Heartbeat || (pause & 1) != 0) continue;
                 if (version == 4 && s.Kind != Kind.Cancel && (viewport == null || s.ViewId != viewport.Id)) continue;
+                if (s.Kind is Kind.Down or Kind.Cancel) touch.End(true);
                 if (tracing) {
                     receivedHex = Convert.ToHexString(frame);
                     Console.WriteLine("TRACE FRAME " + receivedHex);

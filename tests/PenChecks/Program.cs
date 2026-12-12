@@ -5,6 +5,20 @@ using TabletPen;
 
 if (args is ["--inspect-live"]) { InspectorCheck.Live(); return; }
 if (args is ["--mirror-live", var ffmpeg]) { MirrorCheck.Run(Path.GetFullPath(ffmpeg)); return; }
+if (args is ["--touch-live"]) { TouchCheck.Run(); return; }
+if (args is ["--setup-download", var folder]) {
+    using var http = new HttpClient { Timeout=TimeSpan.FromMinutes(5) };
+    using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(8));
+    foreach (var package in new[]{SupportPackage.Usb,SupportPackage.Video}) {
+        string exe = await package.Install(folder,http,timeout.Token);
+        Require(await package.Install(folder,http,timeout.Token) == exe, "Reuse managed download");
+        string version = package == SupportPackage.Usb ? "version" : "-version";
+        using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe,version) { UseShellExecute=false });
+        await process!.WaitForExitAsync(timeout.Token);
+        Require(process.ExitCode == 0,$"Downloaded {package.Name} version check");
+    }
+    return;
+}
 
 static void Require(bool condition, string message)
 {
@@ -93,6 +107,14 @@ Require(UsbAdb.Devices("TABLET device transport_id:3")[0] != devices[0], "Reconn
 Require(!UsbAdb.Complete("UsbFfs tcp:39871 tcp:39871\nUsbFfs tcp:39872 tcp:9999"), "Repair wrong target");
 Require(UsbAdb.Complete("UsbFfs tcp:39872 tcp:39872\r\nUsbFfs tcp:39871 tcp:39871"), "Complete USB mapping");
 Console.WriteLine("Passed USB transport identity and tunnel repair checks.");
+var handoff = new UsbHandoff();
+Require(!handoff.Confirm("missing",0),"Keep USB through one missing poll");
+handoff.Reset();
+Require(!handoff.Confirm("missing",1500) && !handoff.Confirm("missing",3000) && handoff.Confirm("missing",4500),"Sustained loss selects Wi-Fi");
+Require(!handoff.Confirm("42",6000) && !handoff.Confirm("43",7500),"USB transport change restarts confirmation");
+handoff.Reset();
+Require(!handoff.Confirm("43",10000) && handoff.Confirm("43",13000),"Stable cable selects USB");
+Console.WriteLine("Passed USB flicker, sustained removal and stable reconnect checks.");
 
 Require(Sample.Version(Sample.Hello) == 1 && Sample.Version(Convert.FromHexString("5450454E00020020")) == 2,
     "Pen versions 1 and 2");
@@ -133,6 +155,21 @@ physical.Add(17);
 keys.Accept(new(DrawingKey.Undo, KeyAction.Tap));
 Expect(('Z', true), ('Z', false));
 physical.Clear();
+keys.Accept(new(DrawingKey.Redo, KeyAction.Tap), true);
+Expect((17,true),('Y',true),('Y',false),(17,false));
+foreach (var (tool,key) in new[] { (DrawingKey.Pen,'P'), (DrawingKey.Eyedropper,'I'), (DrawingKey.Selection,'M') }) {
+    command[1]=(byte)tool; command[2]=0;
+    var csp = DrawingCommand.Parse(command,true);
+    keys.Accept(csp); Expect();
+    keys.Accept(csp,true); Expect((key,true),(key,false));
+}
+var touchBytes = new byte[64];
+Convert.FromHexString("090012343E8000003F0000003F4000003F800000").CopyTo(touchBytes,0);
+Require(TouchFrame.Parse(touchBytes) == new TouchFrame(0,0x1234,new(.25f,.5f),new(.75f,1)), "Touch wire coordinates");
+foreach(var index in new[]{0,1,4,63}) {
+    var bad=(byte[])touchBytes.Clone(); bad[index]=255;
+    try { TouchFrame.Parse(bad); throw new Exception("Malformed touch accepted"); } catch(InvalidDataException) { }
+}
 foreach (var (action, key) in new[] { (DrawingKey.Brush, 'B'), (DrawingKey.Eraser, 'E') }) {
     keys.Accept(new(action, KeyAction.Tap));
     Expect((key, true), (key, false));
@@ -156,6 +193,9 @@ var request = new CertificateRequest("CN=Tablet Pen Test", ec, HashAlgorithmName
 using var peerCert = request.CreateSelfSigned(DateTimeOffset.Now.AddDays(-1), DateTimeOffset.Now.AddDays(1));
 using var otherCert = request.CreateSelfSigned(DateTimeOffset.Now.AddDays(-1), DateTimeOffset.Now.AddDays(1));
 var paired = new WifiPair("test", "192.0.2.1", peerCert.GetCertHashString(HashAlgorithmName.SHA256), "");
+string AddressOf(X509Certificate2 cert) => "Result: Bundle[{peer=192.0.2.99,"+Convert.ToBase64String(cert.RawData)+"}]";
+Require(paired.WithUsbAddress(AddressOf(peerCert)) == (paired with { Address="192.0.2.99" }), "Refresh address while keeping identity");
+Require(paired.WithUsbAddress(AddressOf(otherCert)) == paired, "Ignore address from another tablet");
 Require(paired.TrustsTablet(peerCert, DateTime.Now), "Paired tablet certificate");
 Require(!paired.TrustsTablet(otherCert, DateTime.Now) && !paired.TrustsTablet(null, DateTime.Now) &&
     !paired.TrustsTablet(peerCert, peerCert.NotAfter.AddSeconds(1)) &&

@@ -16,6 +16,7 @@ internal const val RECORD_SIZE = 64
 private const val PORT = 39871
 private val HELLO = byteArrayOf(0x54, 0x50, 0x45, 0x4e, 0, 4, 0, RECORD_SIZE.toByte())
 private val HEARTBEAT = ByteArray(RECORD_SIZE)
+private val CONTROLS_REQUEST = HEARTBEAT.copyOf().apply { "TPK1".toByteArray(Charsets.US_ASCII).copyInto(this,8) }
 private val TRACE_HEADER = ByteArray(RECORD_SIZE).apply { this[0] = 8 }
 
 // Copy the bytes that the socket writer actually sends, including historical samples.
@@ -35,11 +36,11 @@ internal fun inspectorBatch(samples: ByteArray): ByteArray {
     return output.toByteArray()
 }
 
-internal class PenLink(private val transport: DrawingTransport, private val status: (String) -> Unit, private val focus: (Boolean) -> Unit) : AutoCloseable {
+internal class PenLink(private val transport: DrawingTransport, private val status: (String) -> Unit, private val focus: (Int) -> Unit) : AutoCloseable {
     private data class Batch(val bytes: ByteArray, val queuedAt: Long = SystemClock.elapsedRealtime())
     private class Connection(val socket: Socket) {
         val queue = ArrayBlockingQueue<Batch>(32)
-        @Volatile var krita = false
+        @Volatile var profile = 0
         @Volatile var inspect = false
     }
 
@@ -58,7 +59,7 @@ internal class PenLink(private val transport: DrawingTransport, private val stat
 
     fun shortcut(key: Int, action: Int): Boolean {
         val connection = active ?: return false
-        if (!connection.krita) return false
+        if (connection.profile == 0 || (key > 10 && connection.profile != 4)) return false
         return enqueue(connection, ByteArray(RECORD_SIZE).apply {
             this[0] = 7
             this[1] = key.toByte()
@@ -66,10 +67,17 @@ internal class PenLink(private val transport: DrawingTransport, private val stat
         })
     }
 
+    fun touch(bytes: ByteArray): Boolean {
+        val connection = active ?: return false
+        return connection.profile in 4..5 && enqueue(connection, bytes)
+    }
+
     private fun enqueue(connection: Connection, bytes: ByteArray): Boolean {
         // Never block Android's event dispatcher or silently drop a down/up boundary.
         if (connection.queue.offer(Batch(bytes))) return true
-        connection.socket.close()
+        // The registered socket is the underlying TCP socket, including on TLS sessions.
+        // Closing it avoids a TLS close-notify write on Android's UI thread.
+        synchronized(this) { if (active === connection) pendingSocket?.close() }
         return false
     }
 
@@ -92,6 +100,7 @@ internal class PenLink(private val transport: DrawingTransport, private val stat
                     val reply = ByteArray(HELLO.size)
                     DataInputStream(socket.getInputStream()).readFully(reply)
                     if (!reply.contentEquals(HELLO)) throw IOException("PC protocol version mismatch")
+                    output.write(CONTROLS_REQUEST)
                     val connection = Connection(socket)
                     active = connection
                     wifiNext = false
@@ -105,7 +114,7 @@ internal class PenLink(private val transport: DrawingTransport, private val stat
                             val input = socket.getInputStream()
                             while (running) {
                                 when (val state = input.read()) {
-                                    0, 1 -> { connection.krita = state == 1; focus(connection.krita) }
+                                    0, 1, 4, 5 -> { connection.profile = state; focus(state) }
                                     2, 3 -> connection.inspect = state == 2
                                     else -> break
                                 }
@@ -117,15 +126,19 @@ internal class PenLink(private val transport: DrawingTransport, private val stat
                     try {
                         while (running) {
                             val batch = connection.queue.poll(400, TimeUnit.MILLISECONDS)
-                            if (batch != null && SystemClock.elapsedRealtime() - batch.queuedAt > 100)
+                            if (batch != null && SystemClock.elapsedRealtime() - batch.queuedAt > 100) {
+                                if (path == "Wi-Fi" && (batch.bytes.indices step RECORD_SIZE).all {
+                                    batch.bytes[it].toInt() == Kind.HOVER.code || batch.bytes[it].toInt() == Kind.MOVE.code
+                                }) continue
                                 throw IOException("Pen backlog exceeded 100 ms")
+                            }
                             val bytes = batch?.bytes ?: HEARTBEAT
                             output.write(if (batch != null && connection.inspect) inspectorBatch(bytes) else bytes)
                         }
                     } finally {
                         socket.close()
                         reader.join()
-                        focus(false)
+                        focus(0)
                     }
                 }
             } catch (e: InterruptedException) {

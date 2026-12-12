@@ -2,35 +2,35 @@
 
 Tablet Pen turns an Android stylus tablet into a pen display for Windows. The tablet mirrors one selected monitor and sends pressure, hover and tilt to the PC as Windows Ink input. Use a USB data cable for automatic reconnect, or pair over USB to draw over encrypted Wi-Fi.
 
-**Status: experimental.** Version 0.1.0 is in local release review. USB trusts processes with access to its loopback endpoints. Use a trusted tablet and PC. WinTab-only apps cannot receive this Windows Ink pen. Displayed FPS depends on the GPU, decoder, content and panel. [Security and trust boundaries](SECURITY.md)
+**Status: experimental.** Version 0.2.0 is a preview release. USB trusts processes with access to its loopback endpoints. Use a trusted tablet and PC. WinTab-only apps cannot receive this Windows Ink pen. Displayed FPS depends on the GPU, decoder, content and panel. [Security and trust boundaries](SECURITY.md)
 
-<!-- Screenshot placeholder: companion with its active monitor and codec, with identifiers removed. -->
-<!-- GIF placeholder: tablet drawing on an original blank canvas with the toolbar open. -->
+[Download the Windows x64 ZIP and Android APK](https://github.com/BluDarkzZz/tablet-pen/releases/tag/v0.2.0)
 
 ## Features
 
 - Mirror the whole monitor, fill the tablet with a centered crop, or draw into a selected monitor region. Input follows the same rectangle as the video.
 - Select resolution, frame-rate target, quality and codec. Auto prefers hardware HEVC and can fall back to H.264.
-- Adjust the three-point pressure curve, use finger shortcuts while drawing through the toolbar, and inspect pressure at each stage of a stroke.
+- Adjust the three-point pressure curve, use Clip Studio Paint shortcuts and two-finger gestures, and inspect pressure at each stage of a stroke.
 - Switch automatically between USB and paired Wi-Fi. Pen and video use separate mutually authenticated TLS connections on Wi-Fi.
 
-## Tested on
+## Development checks
 
 | Configuration | Observed during development |
 |---|---|
-| Windows 11 x64 and a physical Android stylus tablet with a 2800 × 1840 display | Monitor mirroring, pen mapping and USB reconnect |
+| 0.2.0 on an Android emulator and Windows 11 | In-place update from 0.1.0, shortcut events, two-finger input, pen and video over USB tunnels and relayed TLS, then USB again |
+| Earlier builds on Windows 11 x64 and a physical Android stylus tablet with a 2800 × 1840 display | Monitor mirroring, pen mapping and USB reconnect |
 | Krita with Windows Ink; Clip Studio Paint with TabletPC | Hover and pressure checks on USB; pressure drawing in Clip Studio Paint over Wi-Fi |
 | USB, hardware HEVC, 1080p Fit, High, 120 FPS target | About 60 displayed FPS and 54 ms estimated capture-to-presentation with the glass toolbar open. All ten scripted pen targets landed on the expected Windows pixel. |
 
 ## Requirements
 
-Use a Windows 11 x64 PC, an Android 8.0 or later tablet (API 26+) with a supported stylus, and a USB data cable. The minimum Android version is the build target. Install Google's Android SDK Platform-Tools on the PC and enable USB debugging on the tablet. Wi-Fi needs an initial USB pairing and a reachable IPv4 LAN. [Platform-Tools](https://developer.android.com/tools/releases/platform-tools)
+Use a Windows 11 x64 PC, an Android 8.0 or later tablet (API 26+) with a supported stylus, and a USB data cable. The minimum Android version is the build target. Enable USB debugging on the tablet. Windows setup can fetch its own USB support from Google on first use. An existing ADB installation also works. Wi-Fi needs an initial USB pairing and a reachable IPv4 LAN. [Platform-Tools](https://developer.android.com/tools/releases/platform-tools)
 
 ## Quick start
 
-1. Extract the Windows x64 review ZIP into its own writable folder. Open PowerShell there and run `.\Setup-VideoTools.ps1`. It checks the pinned SHA-256 and installs the FFmpeg download beside the companion. Open **TabletPen.exe**. A development build already includes FFmpeg.
-2. Unlock the tablet, enable **Developer options → USB debugging**, connect the cable, and approve the PC's RSA fingerprint. On Windows select a monitor and **Use connected USB tablet**. The companion installs its APK and opens the tablet app. Use **Choose ADB** if Platform-Tools is outside the SDK or PATH.
-3. Open a blank canvas on that monitor. Select **Windows Ink** in Krita or **TabletPC** in Clip Studio Paint and try a light stroke. To draw wirelessly, first select **Pair Wi-Fi over USB**. Unplug to use Wi-Fi and reconnect the cable to return to USB.
+1. Quit any older Tablet Pen instance from the Windows tray. Extract the Windows ZIP and open **TabletPen.exe**. The setup guide downloads and verifies missing USB tools and FFmpeg for your Windows account. If prompted, read Google’s license and select **Accept and download**.
+2. Unlock the tablet, enable **Developer options → USB debugging**, connect the cable, and approve the PC's RSA fingerprint. On Windows select a monitor and **Use connected USB tablet**. The companion installs its APK and opens the tablet app. **Advanced → Choose ADB** also accepts an existing installation.
+3. Open a blank canvas on that monitor. Select **Windows Ink** in Krita or **TabletPC** in Clip Studio Paint and try a light stroke. To draw wirelessly, first select **Pair Wi-Fi over USB**. Unplug to use Wi-Fi and reconnect the cable to return to USB. For wireless drawing while charging, select **Device → Use Wi-Fi only, even while charging** and open the app on the tablet.
 
 ## How it works
 
@@ -52,7 +52,7 @@ Open PowerShell in the checkout root. The development build runs regression test
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\build.ps1
 ```
 
-To prepare local review files, run the following. It tests both Android variants, builds the self-contained Windows companion, signs a **non-debuggable** APK with the local Android debug identity and writes the standalone APK, Windows ZIP and SHA256SUMS.txt into a new folder under `dist/review`. The same APK is inside the ZIP. Use the same signing identity for in-place Android upgrades. Public release requires a persistent signing identity, matching source and a decision on authenticated USB peers.
+To prepare local review files, run the following. It tests both Android variants, builds the self-contained Windows companion, signs a **non-debuggable** APK with the local Android debug identity and writes the standalone APK, Windows ZIP and SHA256SUMS.txt into a new folder under `dist/review`. The same APK is inside the ZIP. Use the same signing identity for in-place Android upgrades. The preview uses the same local development signing identity as v0.1.0. Keep that keystore private.
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\build.ps1 -ReleaseReview
@@ -73,9 +73,9 @@ The ordinary release variant is unsigned. Review signing is opt-in.
 | Symptom | What to check |
 |---|---|
 | Tablet missing or unauthorized | Unlock the tablet, check the data cable, approve the RSA prompt, then check `adb devices -l` locally. It includes the serial. |
-| Pen works, monitor is blank | Verify the selected monitor and run the FFmpeg setup script in the extracted Windows folder. |
+| Pen works, monitor is blank | Verify the selected monitor and open **Device → Setup guide**. The ZIP also includes `Setup-VideoTools.ps1` for manual FFmpeg setup. |
 | Pressure feels flat or peaks early | Check the app's input mode and brush dynamics. Compare raw, mapped and received pressure in Pen Inspector. |
-| Wi-Fi keeps waiting | Check LAN reachability. Pair over USB again if the tablet's address changed. |
+| Wi-Fi keeps waiting | Check LAN reachability. Reconnect USB if the tablet’s network address changed. The companion refreshes the address of the paired tablet. |
 | APK upgrade reports a signer mismatch | Keep the current installation and use its original signing identity. Uninstalling can erase settings and pairing. |
 
 [Drawing, calibration and troubleshooting guide](docs/DRAWING-GUIDE.md)

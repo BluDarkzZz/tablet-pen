@@ -12,8 +12,8 @@ internal sealed partial class MainWindow : Form
     }
 
     private readonly ComboBox displays = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300 };
-    private readonly Button toggle = new() { Text = "Start listening", AutoSize = true };
-    private readonly Button elevate = new() { Text = "Run elevated", AutoSize = true };
+    private readonly Button toggle = ButtonFor("Start listening");
+    private readonly Button elevate = ButtonFor("Run elevated");
     private readonly Label stats = new() { AutoSize = true, Text = "Waiting for pen samples." };
     private readonly TextBox log = new() { ReadOnly = true, Multiline = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill };
     private Process? worker;
@@ -50,7 +50,8 @@ internal sealed partial class MainWindow : Form
                 if (enrollSerial == null && settings.Serial.Length == 0) StartWorker();
             }
             if (startHidden && settings.Serial.Length > 0) Hide();
-            if(settings.Serial.Length==0 && enrollSerial==null) BeginInvoke((Action)ShowSetup);
+            if(enrollSerial==null && (settings.Serial.Length==0 || (!startHidden && !File.Exists(SupportPackage.VideoPath))))
+                BeginInvoke((Action)ShowSetup);
             usbTimer.Start();
             SchedulePoll();
         };

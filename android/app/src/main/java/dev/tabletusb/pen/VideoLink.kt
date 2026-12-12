@@ -24,6 +24,23 @@ private fun videoHello(version: Int) = byteArrayOf(84, 86, 73, 68, 0, version.to
 private const val MAX_FRAME = 4 * 1024 * 1024
 private const val MAX_AGE_MS = 150
 
+// Once a reference frame is skipped, resume at a fresh IDR. Leave codec selection to capability negotiation.
+internal class WirelessFrames {
+    private var waitingSince: Long? = null
+    fun skipUntilKeyframe(nowMs: Long) {
+        if (waitingSince == null) waitingSince = nowMs
+    }
+    fun accept(ageMs: Long, nowMs: Long, key: Boolean): Boolean {
+        if (ageMs in -15L..MAX_AGE_MS.toLong() && (waitingSince == null || key)) {
+            waitingSince = null
+            return true
+        }
+        val since = waitingSince ?: nowMs.also { waitingSince = it }
+        if (nowMs - since >= 2200) throw IOException("Wi-Fi video is behind; reconnecting the mirror")
+        return false
+    }
+}
+
 internal class VideoLink(
     private val transport: DrawingTransport,
     private val surface: Surface,
@@ -95,6 +112,7 @@ internal class VideoLink(
                     try { DataInputStream(peer.getInputStream()).readFully(echo) }
                     catch (e: IOException) { if (version >= 3 && running) return@use else throw e }
                     check(echo.contentEquals(hello)) { "Video protocol mismatch" }
+                    wifiNext = false
                     receive(peer, version)
                 }
                   if (!running || commands != null) break
@@ -141,6 +159,9 @@ internal class VideoLink(
         var decoder: SurfaceDecoder? = null
         var gotKey = false
         var startupUntilNs = 0L
+        var wirelessFrames = WirelessFrames()
+        val wireless = peer is javax.net.ssl.SSLSocket
+        var lastBusyNs = 0L
         var payload = ByteArray(64 * 1024)
         var nextStats = 0L
         var image: MirrorImage? = null
@@ -183,6 +204,7 @@ internal class VideoLink(
                 if (current.revision != pending.first) continue
                 if (type == 0) {
                     decoder?.close()
+                    decoder = null
                     val config = ByteBuffer.wrap(payload, 0, size)
                     require(config.remaining() > 4)
                     val typeCodec = pending.second.codec
@@ -196,6 +218,8 @@ internal class VideoLink(
                         log(reason); answer(current.revision,false,reason); continue
                     }
                     gotKey = false
+                    wirelessFrames = WirelessFrames()
+                    lastBusyNs = 0L
                     startupUntilNs = System.nanoTime() + 1_000_000_000L
                     peer.soTimeout = 6000
                     continue
@@ -210,7 +234,9 @@ internal class VideoLink(
                 }
                 // Decoder startup can outlast the first IDR. Prime its references, drop
                 // stale output, and allow one second to catch up before resetting transport.
-                if (age < -15 || (age > MAX_AGE_MS && now > startupUntilNs)) {
+                if (wireless && (now > startupUntilNs || lastBusyNs != 0L)) {
+                    if (!wirelessFrames.accept(age, now / 1_000_000, type == 1)) continue
+                } else if (age < -15 || (age > MAX_AGE_MS && now > startupUntilNs)) {
                     image = null
                     answer(current.revision,false,"Refreshing delayed video")
                     continue
@@ -223,6 +249,13 @@ internal class VideoLink(
                 val sequence = if (version >= 3) meta.int else 0
                 val queued = runCatching { codec.put(payload,prefix,size-prefix,captureUs,type == 1,sentUs,receiveUs,sequence) }
                 if (queued.getOrDefault(false) == false) {
+                    // A full input queue can clear while we wait for the next independently decodable frame.
+                    if (wireless && queued.isSuccess && (lastBusyNs == 0L || now-lastBusyNs > 2_000_000_000L)) {
+                        lastBusyNs = now
+                        wirelessFrames.skipUntilKeyframe(now / 1_000_000)
+                        log("Decoder busy. Waiting for the next keyframe.")
+                        continue
+                    }
                     image = null
                     val reason = queued.exceptionOrNull()?.message ?: "Refreshing decoder backlog"
                     log(reason); answer(current.revision,false,reason)
@@ -247,6 +280,7 @@ private class SurfaceDecoder(surface: Surface, private val image: MirrorImage, p
     private val live = AtomicBoolean(true)
     @Volatile private var failure: Exception? = null
     @Volatile private var lastOutputNs = System.nanoTime()
+    @Volatile private var priming = true
     @Volatile private var meanHandoffMs = 0.0
     private val codec: MediaCodec
     private val drain: Thread
@@ -319,7 +353,7 @@ private class SurfaceDecoder(surface: Surface, private val image: MirrorImage, p
     fun put(bytes: ByteArray, offset: Int, size: Int, ptsUs: Long, key: Boolean, sentUs: Long, receivedUs: Long, sequence: Int): Boolean {
         failure?.let { throw it }
         if (System.nanoTime() - lastOutputNs > 3_000_000_000L) return false
-        val index = codec.dequeueInputBuffer(40_000)
+        val index = codec.dequeueInputBuffer(if (priming) 180_000 else 40_000)
         if (index < 0) return false
         val buffer = codec.getInputBuffer(index) ?: throw IOException("Missing decoder input buffer")
         buffer.clear()
@@ -350,6 +384,7 @@ private class SurfaceDecoder(surface: Surface, private val image: MirrorImage, p
                     lastOutputNs = releaseNs
                     val ageUs = releaseNs / 1000 - info.presentationTimeUs
                     if (!seenOutput) {
+                        priming = false
                         log("First codec output, age ${ageUs / 1000} ms")
                         seenOutput = true
                     }

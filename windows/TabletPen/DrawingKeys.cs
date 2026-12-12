@@ -4,16 +4,16 @@ using System.Runtime.InteropServices;
 
 namespace TabletPen;
 
-internal enum DrawingKey : byte { Undo = 1, Redo, Brush, Eraser, Smaller, Larger, Space, Ctrl, Shift, Alt }
+internal enum DrawingKey : byte { Undo = 1, Redo, Brush, Eraser, Smaller, Larger, Space, Ctrl, Shift, Alt, Pen, Eyedropper, Selection }
 internal enum KeyAction : byte { Tap, Down, Up }
 internal readonly record struct DrawingCommand(DrawingKey Key, KeyAction Action)
 {
     internal const byte Kind = 7;
 
-    public static DrawingCommand Parse(ReadOnlySpan<byte> frame)
+    public static DrawingCommand Parse(ReadOnlySpan<byte> frame, bool extended = false)
     {
-        if (frame.Length != Sample.Size || frame[0] != Kind || frame[1] is < 1 or > 10 ||
-            frame[2] > 2 || (frame[1] <= 6) != (frame[2] == 0) || frame[3..].ContainsAnyExcept((byte)0))
+        if (frame.Length != Sample.Size || frame[0] != Kind || frame[1] < 1 || frame[1] > (extended ? 13 : 10) ||
+            frame[2] > 2 || (frame[1] is >= 7 and <= 10) == (frame[2] == 0) || frame[3..].ContainsAnyExcept((byte)0))
             throw new InvalidDataException("Invalid drawing shortcut.");
         return new((DrawingKey)frame[1], (KeyAction)frame[2]);
     }
@@ -50,8 +50,9 @@ internal sealed class DrawingKeys(Action<int, bool> send, Func<int, bool> alread
         if (failure != null) throw failure;
     }
 
-    public void Accept(DrawingCommand command)
+    public void Accept(DrawingCommand command, bool clipStudio = false)
     {
+        if (command.Key >= DrawingKey.Pen && !clipStudio) return;
         if (command.Action != KeyAction.Tap)
         {
             int vk = command.Key switch {
@@ -68,8 +69,9 @@ internal sealed class DrawingKeys(Action<int, bool> send, Func<int, bool> alread
             return;
         }
         int[] chord = command.Key switch {
-            DrawingKey.Undo => [Ctrl, 'Z'], DrawingKey.Redo => [Ctrl, Shift, 'Z'],
+            DrawingKey.Undo => [Ctrl, 'Z'], DrawingKey.Redo when clipStudio => [Ctrl, 'Y'], DrawingKey.Redo => [Ctrl, Shift, 'Z'],
             DrawingKey.Brush => ['B'], DrawingKey.Eraser => ['E'],
+            DrawingKey.Pen => ['P'], DrawingKey.Eyedropper => ['I'], DrawingKey.Selection => ['M'],
             _ => throw new InvalidDataException("Unknown drawing command.")
         };
         try { foreach (int key in chord) Press(key); }
@@ -94,7 +96,15 @@ internal static class KritaKeyboard
     private static extern uint SendPair(uint count, [In] Input[] inputs, int size);
     [DllImport("user32")] private static extern short GetAsyncKeyState(int vk);
     [DllImport("user32")] private static extern nint GetForegroundWindow();
+    [DllImport("user32")] private static extern nint WindowFromPoint(Point point);
     [DllImport("user32")] private static extern uint GetWindowThreadProcessId(nint window, out uint pid);
+
+    internal static bool OverForeground(Point point)
+    {
+        GetWindowThreadProcessId(GetForegroundWindow(), out uint active);
+        GetWindowThreadProcessId(WindowFromPoint(point), out uint target);
+        return active != 0 && active == target;
+    }
 
     internal static string ForegroundDrawingApp()
     {

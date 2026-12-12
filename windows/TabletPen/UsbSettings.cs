@@ -12,6 +12,7 @@ internal sealed class UsbSettings : IDisposable
     public string Monitor { get => Read("Monitor"); set => key.SetValue("Monitor", value); }
     public string Adb { get => Read("Adb"); set => key.SetValue("Adb", value); }
     public string Wifi { get => Read("WifiPairV1"); set => key.SetValue("WifiPairV1", value); }
+    public bool WifiOnly { get => Read("WifiOnly") == "1"; set => key.SetValue("WifiOnly", value ? "1" : "0"); }
     public int InitialMirrorHeight { get => Read("InitialMirror") == "720p" ? 720 : 0;
         set => key.SetValue("InitialMirror", value == 720 ? "720p" : "auto"); }
     public bool Paused { get => Read("Paused") == "1"; set => key.SetValue("Paused", value ? "1" : "0"); }

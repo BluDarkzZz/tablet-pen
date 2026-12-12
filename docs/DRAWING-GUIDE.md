@@ -24,9 +24,9 @@ On Windows, double-click the Tablet Pen tray icon to open Device, Display, Video
 
 On the tablet, tap the glass **Tools** handle to open the shortcut rail. Drag the handle to move it to the other edge. **More** contains Mirror, Pressure, modifiers, Stats and Wi-Fi. The rail folds after seven seconds of inactivity. Opening it keeps the video and pen bounds fixed. Touch operates the controls and the stylus draws on the picture beneath them.
 
-1. Keep the Windows companion folder together. For the review ZIP, run Setup-VideoTools.ps1 in that folder once before opening TabletPen.exe. For a development build, open dist/windows/TabletPen.exe. Both layouts include the runtime and companion APK.
+1. Keep the Windows companion folder together. Quit any older copy from the tray. Open TabletPen.exe in the extracted folder and follow the setup guide for USB and FFmpeg downloads. For a development build, open dist/windows/TabletPen.exe. Both layouts include the runtime and companion APK.
 2. On the tablet, tap **Build number** seven times in **Settings → About tablet** (on Samsung, open **Software information** first). Enable **USB debugging**, unlock the tablet, and connect a USB data cable. Approve the RSA prompt for this PC. Android may also ask you to confirm installation.
-3. In the companion, choose the monitor containing Krita, leave **Start at Windows sign-in** checked, then click **Use connected USB tablet**. During this first selection, attach just the intended USB Android device. The companion finds Android SDK Platform-Tools. If needed, click **Choose ADB…** and select the installed `platform-tools\adb.exe`.
+3. In the companion, choose the monitor containing Krita, leave **Start at Windows sign-in** checked, then click **Use connected USB tablet**. During this first selection, attach just the intended USB Android device. If USB support is missing, the setup guide offers to download and verify it for this Windows account. Read Google’s SDK license and choose **Accept and download**.
 4. Expect **Preparing the tablet and USB tunnels**, followed by **USB connected** and a **Mirroring** line. The companion remembers the tablet and display for this Windows account. If the tablet app is missing or older, it installs the included build in place. Both USB tunnels and the Android activity start automatically.
 
 ## Everyday use
@@ -61,9 +61,13 @@ The integration check `pwsh -File .\tests\CheckWifi.ps1` expects a paired, conne
 
 On Windows ADB backends that leave a disconnected transport absent until the next rescan, `pwsh -File .\tests\CheckWifi.ps1 -HostReconnect` exercises the tray's automatic handoff with the cable seated. It interrupts the enrolled ADB transport while the drawing app stays open, watches both Wi-Fi connections appear, then waits for both local USB streams to return. Backends that restore ADB immediately may require the physical test to observe the wireless interval.
 
+In **Device**, enable **Use Wi-Fi only, even while charging** to keep a paired session wireless through cable changes. Open Tablet Pen on the tablet in this mode. Clear the checkbox for automatic switching. In automatic mode the companion checks that the cable stays present and both USB tunnels work before leaving Wi-Fi.
+
 ## Draw in Krita
 
 Click the canvas on Windows. The tablet enables its drawing shortcuts when Krita or Clip Studio Paint is in the foreground. Tap **Tools** to expand the glass rail. Touch operates the buttons, and the stylus draws through them at the same monitor coordinates.
+
+In Clip Studio Paint, the rail also offers **Pen** (P), **Pick color** (I) and **Select** (M). Redo uses Ctrl+Y. These keys follow the app’s default shortcut bindings. Pan with two fingers, pinch to zoom or twist to rotate the canvas when those gestures are enabled in Clip Studio Paint. **More → Gestures** toggles canvas touch on this tablet. A single finger on the picture leaves the canvas alone. [CSP tool shortcuts](https://help.clip-studio.com/en-us/manual_en/780_shortcuts/Tool_Shortcuts.htm) · [CSP touch preferences](https://help.clip-studio.com/en-us/manual_en/750_gestures/Basic_touch_gestures.htm)
 
 | Tablet control | Krita default |
 |---|---|
@@ -72,7 +76,7 @@ Click the canvas on Windows. The tablet enables its drawing shortcuts when Krita
 | Size − / Size + | Send the bracket keys `[` and `]` directly. Krita chooses the next smaller or larger size and shows the result in pixels on its toolbar. |
 | Space / Ctrl / Shift / Alt | Space and a pen drag pans. With the freehand brush, Ctrl samples color and Shift-drag changes brush size. Alt follows the active tool and canvas input settings. |
 
-**Hold** is the default. Keep a finger on a modifier while drawing with the pen. Tap **Hold** to switch to **Latch**. Tap a modifier once to engage it and again to release it. Engaged buttons turn mint green. A tool or undo/redo tap releases active modifiers before sending its shortcut. Opening the editor, switching modes, leaving Krita or losing the connection also releases them. The tablet remembers the mode and starts each new session with all keys up. [Krita brush shortcuts](https://docs.krita.org/en/reference_manual/tools/freehand_brush.html) · [Krita default actions](https://github.com/KDE/krita/blob/master/krita/krita.action)
+**Hold** is the default. Keep a finger on a modifier while drawing with the pen. Tap **Hold** to switch to **Latch**. Tap a modifier once to engage it and again to release it. Engaged buttons turn blue. A tool or undo/redo tap releases active modifiers before sending its shortcut. Opening the editor, switching modes, leaving Krita or losing the connection also releases them. The tablet remembers the mode and starts each new session with all keys up. [Krita brush shortcuts](https://docs.krita.org/en/reference_manual/tools/freehand_brush.html) · [Krita default actions](https://github.com/KDE/krita/blob/master/krita/krita.action)
 
 Tap **Pressure** on the tablet. **Linear** starts with a one-to-one response. **Soft** sends more output for a light touch and **Firm** sends less. Drag one of the three graph points, or tap **25%**, **50%**, or **75%** and adjust its slider. The horizontal axis is physical pen pressure and the vertical axis is output to Windows. The endpoints stay fixed and the curve can include a flat section. Draw in the test strip to see how the draft responds. **Apply** saves the curve on this tablet for future connections. **Cancel** discards the draft. **Linear → Apply** restores the original response. Krita's own global and brush curves also affect the mark.
 
@@ -130,7 +134,7 @@ The helper attempts pen-up and out-of-range on normal shutdown, tablet loss, and
 | Symptom | What to do |
 |---|---|
 | Shortcuts are dim | Activate the Clip Studio Paint or Krita canvas on Windows and check the pen connection. The pressure editor also works offline. |
-| USB works and Wi-Fi keeps waiting | Open Tablet Pen on the tablet. Check both devices are on the same reachable LAN. Guest Wi-Fi or client isolation can block peer connections. If the tablet's IPv4 address changed, reconnect USB and click **Pair Wi-Fi over USB** to update it. |
+| USB works and Wi-Fi keeps waiting | Open Tablet Pen on the tablet. Check both devices are on the same reachable LAN. Guest Wi-Fi or client isolation can block peer connections. If the tablet's IPv4 address changed, clear **Use Wi-Fi only** and reconnect USB to refresh the paired address. |
 | Wi-Fi authentication fails | Check both devices' date and time. Re-pair over USB after reinstalling the Android app, clearing its data or changing Windows accounts. Check the Windows tray log for the channel that failed. |
 | A shortcut performs another action | Check **Settings → Configure Krita → Keyboard Shortcuts** and **Canvas Input Settings**. The tablet uses the default bindings. |
 | Curve changes look subtle | Test Soft and Firm at the same force in the local preview. In Krita, use a brush with pressure-controlled size or opacity and check its pressure curve. |
@@ -141,9 +145,9 @@ The helper attempts pen-up and out-of-range on normal shutdown, tablet loss, and
 | Port already in use | Stop any other Tablet Pen listener. Run `Get-NetTCPConnection -LocalPort 39871 -State Listen` to identify the owner. Close the application that owns that listener before retrying. |
 | Cursor tracks but pressure looks constant | Check both pressure readouts during contact. If Android stays flat, check the stylus capability and try the manufacturer’s drawing app. If Windows pressure changes, recheck Krita's input mode, restart it, and use a pressure-enabled brush. WinTab-only apps require a different input path. |
 | Works in Krita but an administrator app ignores input | Windows privilege isolation (UIPI) can prevent lower-integrity input reaching an elevated app. Prefer running the drawing app normally. If it needs administrator rights, click **Run elevated**, approve the Windows prompt, and allow the elevated companion to reconnect. Use elevated mode only with trusted local processes and a trusted tablet. |
-| Pen works but the tablet shows **Mirror waiting** | Open the tray status and confirm the remembered tablet is connected. Keep the FFmpeg distribution beside the companion. Run `.\Setup-VideoTools.ps1` to restore it. Check the PC log for capture errors. Use an unlocked local Windows desktop. |
+| Pen works but the tablet shows **Mirror waiting** | Open the tray status and confirm the remembered tablet is connected. Open **Device → Setup guide** for missing video support. Running `.\Setup-VideoTools.ps1` manually also installs a local copy. Check the PC log for capture errors. Use an unlocked local Windows desktop. |
 | GPU texture or hardware encoder error | The companion probes other input paths and encoders. Look for the subsequent **Mirroring** line. That line names the working encoder. `libx264` uses the CPU. Protected content may appear black. |
 | Picture or pen appears on the wrong monitor | Check the monitor selector. After changing the Windows display layout, select an attached target. The companion reconnects automatically. Use **Alignment test** to confirm the four visible picture corners. |
 | Tilt, eraser or barrel never appears | Check the Android field names in the companion. Some pens lack an eraser end, and some tablet software consumes button events. The app can forward the capabilities Android exposes. |
 | APK installation reports `INSTALL_FAILED_UPDATE_INCOMPATIBLE` | Another APK with the same package name has a different signing key. Use the original signing key to update it. If you choose to remove that app and its data, uninstall **Tablet Pen** in Android Settings and install this APK again. |
-| ADB is missing on another PC | In Android Studio open **SDK Manager → SDK Tools**, install **Android SDK Platform-Tools**, then use **Choose ADB…** to select `platform-tools\adb.exe` under the SDK location displayed there. |
+| ADB is missing on another PC | Open the companion’s **Setup guide** and select **Accept and download** after reviewing the license. |

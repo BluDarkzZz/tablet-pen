@@ -58,6 +58,12 @@ class WifiPairingProvider : ContentProvider() {
         val identity = Binder.clearCallingIdentity()
         try {
             val app = requireNotNull(context)
+            if (method == "address") {
+                require(app.pairPrefs().contains("pc")) { "Tablet is not paired." }
+                val certificate = store().getCertificate(ALIAS) ?: throw IOException("Tablet identity missing.")
+                return Bundle().apply { putString("peer", requireNotNull(app.wifiAddress().hostAddress) + "," +
+                    Base64.encodeToString(certificate.encoded, Base64.NO_WRAP)) }
+            }
             require(method == "pair" && arg != null && arg.length in 64..8192)
             val pc = CertificateFactory.getInstance("X.509")
                 .generateCertificate(Base64.decode(arg, Base64.DEFAULT).inputStream()) as X509Certificate

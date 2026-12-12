@@ -1,12 +1,14 @@
 # Security
 
-Tablet Pen gives a connected device the ability to see a selected monitor and inject desktop-wide Windows pen input. Drawing shortcuts additionally synthesize a fixed set of keys when Krita or Clip Studio Paint is in the foreground. Use trusted devices and cables, approve the intended ADB host on the tablet, and run the companion as a standard Windows user.
+Tablet Pen gives a connected device the ability to see a selected monitor and inject desktop-wide Windows pen input. Drawing shortcuts additionally synthesize a fixed set of keys when Krita or Clip Studio Paint is in the foreground. A two-finger gesture can send Windows touch contacts to the foreground drawing app, including its controls. Turn it off in **More → Gestures** on the tablet. Use trusted devices and cables, approve the intended ADB host on the tablet, and run the companion as a standard Windows user.
 
 ## Connection boundaries
 
 - USB drawing uses Windows IPv4 loopback TCP ports 39871 and 39872 through ADB reverse. The USB application sockets currently have no peer authentication. Other processes with access to either loopback endpoint share its privileges. This matters particularly on shared PCs or with an elevated companion.
 - Wi-Fi enrollment uses the connected USB tablet in the Windows workflow. Android permits the privileged ADB shell or root to call the enrollment provider. Treat any authorized wireless-debugging host as trusted too. Drawing uses mutually authenticated TLS on the tablet’s Wi-Fi address, TCP 39971 and 39972. The Windows companion initiates both connections.
 - The Windows identity is protected for the current user with DPAPI. Android uses Android Keystore. Forget the pairing on both devices when retiring a device or changing who may use it.
+
+The setup guide downloads any missing tools from Google and the FFmpeg binary provider after user confirmation. It verifies the pinned archive size and SHA-256 before installation under `%LOCALAPPDATA%\TabletUSB\tools`.
 
 ## Report a vulnerability privately
 

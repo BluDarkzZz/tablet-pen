@@ -39,6 +39,7 @@ internal struct PointerTypeInfo
 {
     [FieldOffset(0)] public uint Type;
     [FieldOffset(8)] public PenInfo Pen;
+    [FieldOffset(8)] public PointerInfo TouchPointer;
 }
 
 internal sealed class NativePen : IDisposable

@@ -8,7 +8,8 @@ internal sealed partial class MainWindow
     private readonly System.Windows.Forms.Timer usbTimer = new() { Interval = 1500 };
     private readonly NotifyIcon tray = new() { Icon = SystemIcons.Application, Text = "Tablet Pen · USB" };
     private readonly Label usbStatus = new() { AutoSize = true, MaximumSize = new(780, 0), Margin = new(3, 8, 3, 8) };
-    private readonly CheckBox atLogin = new() { Text = "Start at Windows sign-in", AutoSize = true };
+    private readonly CheckBox atLogin = new StudioSwitch { Text = "Start at Windows sign-in" };
+    private readonly CheckBox wifiOnly = new StudioSwitch { Text = "Use Wi-Fi only, even while charging" };
 
     private CancellationTokenSource? cycle;
     private Task poll = Task.CompletedTask;
@@ -19,13 +20,20 @@ internal sealed partial class MainWindow
     private string? expectedSerial;
     private long retryAt, nextTunnelCheck;
     private long missingSince, nextPresenceCheck;
+    private long nextAddressCheck;
+    private readonly UsbHandoff handoff = new();
+    private int usbFailures;
     private bool rescanned;
 
     private void AddUsbControls()
     {
 
         var pair = enrollButton;
-        pair.Click += (_, _) => { ResetConnection(); expectedSerial = null; pairRequested = true; SchedulePoll(); };
+        pair.Click += (_, _) => {
+            if (!File.Exists(SupportPackage.VideoPath)) { ShowSetup(); return; }
+            try { UsbAdb.Find(settings.Adb); } catch (FileNotFoundException) { ShowSetup(); return; }
+            BeginUsbEnrollment();
+        };
         var browse = adbButton;
         var wireless = wifiButton;
         wireless.Click += async (_, _) =>
@@ -35,6 +43,7 @@ internal sealed partial class MainWindow
             {
                 if (!ready || wirelessWorker) throw new IOException("Wait for the enrolled USB tablet to connect.");
                 await WifiPair.Enroll(settings, CancellationToken.None);
+                wifiOnly.Enabled=true;
                 ShowStatus("Wi-Fi paired. Unplug USB to draw wirelessly.");
             }
             catch (Exception ex) { if (!closing) ShowStatus(ex.Message); }
@@ -49,6 +58,14 @@ internal sealed partial class MainWindow
             SchedulePoll();
         };
         atLogin.Checked = settings.StartAtLogin || settings.Serial.Length == 0;
+        wifiOnly.Enabled=settings.Wifi.Length>0;
+        wifiOnly.Checked=wifiOnly.Enabled && settings.WifiOnly;
+        wifiOnly.CheckedChanged+=(_,_)=>{
+            settings.WifiOnly=wifiOnly.Checked;
+            handoff.Reset(); cycle?.Cancel(); retryAt=0;
+            if (wifiOnly.Checked && !wirelessWorker) ForgetDevice(true);
+            SchedulePoll();
+        };
         atLogin.CheckedChanged += (_, _) =>
         {
             if (settings.Serial.Length != 0) settings.StartAtLogin = atLogin.Checked;
@@ -118,17 +135,29 @@ internal sealed partial class MainWindow
     {
         if (removeMappings && adb != null && attached != null) cleanup = (adb, attached);
         attached = null;
+        nextAddressCheck = 0;
         ready = false;
         StopWorker();
     }
 
     private void ResetConnection()
     {
+        handoff.Reset();
+        usbFailures=0;
         cycle?.Cancel();
         ForgetDevice(true);
         retryAt = nextTunnelCheck = 0;
         missingSince = nextPresenceCheck = 0;
         rescanned = false;
+    }
+
+    private void BeginUsbEnrollment()
+    {
+        expectedSerial=null;
+        pairRequested=true;
+        ResetConnection();
+        wifiOnly.Checked=false;
+        SchedulePoll();
     }
 
     private void AwaitWirelessTablet()
@@ -166,6 +195,7 @@ internal sealed partial class MainWindow
                 return;
             }
             if (!pairRequested && settings.Paused) { ShowStatus("Drawing connection paused."); return; }
+            if (!pairRequested && wifiOnly.Checked && settings.Wifi.Length>0) { AwaitWirelessTablet(); return; }
             string exe = UsbAdb.Find(settings.Adb);
             var tool = new UsbAdb(exe);
             var devices = UsbAdb.Devices(await tool.List(ct));
@@ -185,7 +215,7 @@ internal sealed partial class MainWindow
                 { ShowStatus("Waiting for the selected USB tablet."); return; }
                 var candidate = devices.FirstOrDefault(d => d.Serial == serial && d.State == "device" && d.Transport.Length > 0);
                 if (candidate == null) { ShowStatus("Waiting for USB authorization. Unlock the tablet and approve this PC."); return; }
-                if (settings.Serial != candidate.Serial) settings.Wifi = "";
+                if (settings.Serial != candidate.Serial) { settings.Wifi = ""; wifiOnly.Enabled=false; wifiOnly.Checked=false; }
                 settings.Serial = candidate.Serial;
                 settings.Adb = exe;
                 settings.Paused = false;
@@ -197,6 +227,9 @@ internal sealed partial class MainWindow
             var target = devices.FirstOrDefault(d => d.Serial == settings.Serial);
             if (target == null || target.State != "device" || target.Transport.Length == 0)
             {
+                if (wirelessWorker) handoff.Reset();
+                else if (ready && !handoff.Confirm("missing", Environment.TickCount64)) return;
+                if (ready && attached != null && settings.Wifi.Length > 0) Append("USB stayed unavailable. Switching to paired Wi-Fi.");
                 if (attached != null || (worker != null && !wirelessWorker)) ForgetDevice(false);
                 AwaitWirelessTablet();
                 if (target == null && devices.Count == 0)
@@ -228,11 +261,22 @@ internal sealed partial class MainWindow
             { ForgetDevice(true); ShowStatus("The saved monitor is unavailable. Reconnect it or select another monitor."); return; }
             if (target != attached)
             {
+                if (worker != null && (wirelessWorker || ready) && !handoff.Confirm(target.Transport, Environment.TickCount64)) return;
+                if (wirelessWorker) {
+                    // Keep drawing over Wi-Fi during USB installation and reverse-tunnel setup.
+                    await tool.EnsureApp(target.Transport, ShowStatus, ct);
+                    await tool.RepairTunnels(target.Transport, await tool.Tunnels(target.Transport,ct), ct);
+                    if (!UsbAdb.Complete(await tool.Tunnels(target.Transport,ct)) ||
+                        !UsbAdb.Devices(await tool.List(ct)).Contains(target)) { handoff.Reset(); return; }
+                    ct.ThrowIfCancellationRequested();
+                    Append("USB transport and both tunnels confirmed. Switching from Wi-Fi to USB.");
+                }
                 ForgetDevice(false);
                 if (retiringWorker) return;
                 attached = target;
                 adb = tool;
             }
+            handoff.Reset();
             if (ready && worker != null && Environment.TickCount64 < nextTunnelCheck) return;
             string list = await tool.Tunnels(target.Transport, ct);
             ct.ThrowIfCancellationRequested();
@@ -250,16 +294,32 @@ internal sealed partial class MainWindow
                 ShowStatus($"USB connected · {target.Serial}. Unlock the tablet if its screen is locked.");
             }
             nextTunnelCheck = Environment.TickCount64 + 6000;
+            usbFailures=0;
+            if (settings.Wifi.Length > 0 && Environment.TickCount64 >= nextAddressCheck) {
+                nextAddressCheck = Environment.TickCount64 + 30000;
+                try { await WifiPair.RefreshAddress(settings, tool, target, ct); }
+                catch (Exception e) when (!ct.IsCancellationRequested &&
+                    e is IOException or System.Security.Cryptography.CryptographicException or FormatException or System.Text.Json.JsonException)
+                { /* USB remains usable when Wi-Fi is off or an older tablet lacks address lookup. */ }
+            }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception e)
         {
             if (ct.IsCancellationRequested) return;
+            if (ready && !wirelessWorker && ++usbFailures < 2) {
+                nextTunnelCheck=0;
+                return;
+            }
             ready = false;
             if (!wirelessWorker) {
                 ForgetDevice(false);
                 ShowStatus(e.Message);
                 AwaitWirelessTablet();
+            }
+            else {
+                handoff.Reset();
+                Append($"USB check failed. Keeping paired Wi-Fi active. {e.Message}");
             }
             retryAt = Environment.TickCount64 + 4000;
         }

@@ -22,7 +22,8 @@ internal sealed class UsbAdb(string executable)
         var paths = roots.OfType<string>().Where(Path.IsPathFullyQualified).Select(r => Path.Combine(r, "platform-tools", "adb.exe"))
             .Concat((Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator)
                 .Select(p => p.Trim('"')).Where(Path.IsPathFullyQualified).Select(p => Path.Combine(p, "adb.exe")));
-        return paths.FirstOrDefault(File.Exists) ?? throw new IOException("ADB is missing. Install Android SDK Platform-Tools or click Choose ADB.");
+        return SupportPackage.Usb.Installed(SupportPackage.Root) ?? paths.FirstOrDefault(File.Exists)
+            ?? throw new FileNotFoundException("USB support is missing. Open Set up USB support in the companion.");
     }
 
     public static List<AdbDevice> Devices(string output)
@@ -66,6 +67,8 @@ internal sealed class UsbAdb(string executable)
     public Task<string> PairWifi(string id, string publicCert, CancellationToken ct) =>
         Run(ct, 15, "-t", id, "shell", "content", "call", "--uri", "content://dev.tabletusb.pen.usbpair",
             "--method", "pair", "--arg", publicCert);
+    public Task<string> WifiAddress(string id, CancellationToken ct) =>
+        Run(ct, 4, "-t", id, "shell", "content", "call", "--uri", "content://dev.tabletusb.pen.usbpair", "--method", "address");
     public Task<string> Tunnels(string id, CancellationToken ct) => Run(ct, 5, "-t", id, "reverse", "--list");
     public async Task<bool> AppRunning(string id, CancellationToken ct)
     {
@@ -112,7 +115,7 @@ internal sealed class UsbAdb(string executable)
 
     public async Task Launch(string id, CancellationToken ct)
     {
-        string result = await Run(ct, 18, "-t", id, "shell", "am", "start", "-W", "-n", $"{Package}/.PenActivity");
+        string result = await Run(ct, 18, "-t", id, "shell", "am", "start", "-W", "--ez", "preferUsb", "true", "-n", $"{Package}/.PenActivity");
         if (result.Contains("Error:", StringComparison.OrdinalIgnoreCase) || result.Contains("Exception", StringComparison.Ordinal)
             || result.Contains("Status: timeout", StringComparison.OrdinalIgnoreCase))
             throw new IOException(result);

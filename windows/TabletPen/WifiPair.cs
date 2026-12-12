@@ -30,15 +30,35 @@ internal sealed record WifiPair(string Serial, string Address, string TabletPin,
         var usb = devices.SingleOrDefault(d => d.Serial == serial && d.State == "device" && d.Transport.Length > 0)
             ?? throw new IOException("The enrolled USB transport disappeared.");
         string response = await adb.PairWifi(usb.Transport, Convert.ToBase64String(pc.RawData), ct);
-        var match = Regex.Match(response, @"\bpeer=([0-9.]{7,15}),([A-Za-z0-9+/=]{64,8192})\}");
-        if (!match.Success || !IPAddress.TryParse(match.Groups[1].Value, out var address) ||
-            address.AddressFamily != AddressFamily.InterNetwork || IPAddress.IsLoopback(address))
-            throw new IOException("Pairing failed. Connect the tablet to Wi-Fi and check that the current APK is running.");
-        using var tablet = X509CertificateLoader.LoadCertificate(Convert.FromBase64String(match.Groups[2].Value));
+        var (address, certBytes) = ReadPeer(response);
+        using var tablet = X509CertificateLoader.LoadCertificate(certBytes);
         if (settings.Serial != serial || await adb.UsbSerial(ct) != serial)
             throw new IOException("The USB device changed during pairing. Pair again.");
         settings.Wifi = JsonSerializer.Serialize(new WifiPair(serial, address.ToString(),
             tablet.GetCertHashString(HashAlgorithmName.SHA256), Convert.ToBase64String(encrypted)));
+    }
+
+    private static (IPAddress, byte[]) ReadPeer(string response) {
+        var match = Regex.Match(response, @"\bpeer=([0-9.]{7,15}),([A-Za-z0-9+/=]{64,8192})\}");
+        if (!match.Success || !IPAddress.TryParse(match.Groups[1].Value, out var address) ||
+            address.AddressFamily != AddressFamily.InterNetwork || IPAddress.IsLoopback(address))
+            throw new IOException("Pairing failed. Connect the tablet to Wi-Fi and check that the current APK is running.");
+        return (address, Convert.FromBase64String(match.Groups[2].Value));
+    }
+
+    internal WifiPair WithUsbAddress(string response) {
+        var (address, bytes) = ReadPeer(response);
+        using var cert = X509CertificateLoader.LoadCertificate(bytes);
+        return TrustsTablet(cert, DateTime.Now) ? this with { Address = address.ToString() } : this;
+    }
+
+    internal static async Task RefreshAddress(UsbSettings settings, UsbAdb adb, AdbDevice usb, CancellationToken ct) {
+        string saved = settings.Wifi;
+        var pair = Load(settings);
+        var update = pair.WithUsbAddress(await adb.WifiAddress(usb.Transport,ct));
+        ct.ThrowIfCancellationRequested();
+        if (pair != update && settings.Wifi == saved && settings.Serial == usb.Serial)
+            settings.Wifi = JsonSerializer.Serialize(update);
     }
 
     public static WifiPair Load(UsbSettings settings)

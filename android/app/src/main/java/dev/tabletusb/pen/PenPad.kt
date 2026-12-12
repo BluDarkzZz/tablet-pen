@@ -13,6 +13,11 @@ import kotlin.math.PI
 
 internal class PenPad(context: Context, private val transport: DrawingTransport, var curve: PressureCurve, private val stateChanged: (String) -> Unit, val shortcutFocus: (Boolean) -> Unit) : View(context) {
     private var link: PenLink? = null
+    private val fingers = CanvasFingers { link?.touch(it) == true }
+    var gestures = context.getSharedPreferences("drawing", Context.MODE_PRIVATE).getBoolean("canvasGestures", true)
+        set(value) { if (!value) fingers.finish(); field=value }
+    var profile = 0
+        private set
     private var generation = 0
     private var contactId = -1
     var viewId = 0
@@ -54,18 +59,22 @@ internal class PenPad(context: Context, private val transport: DrawingTransport,
             }
         }, { focused -> post {
             if (generation == current) {
-                kritaFocused = focused
-                shortcutFocus(focused && !paused)
+                if (profile != focused) fingers.finish()
+                profile = focused
+                kritaFocused = focused != 0
+                shortcutFocus(kritaFocused && !paused)
                 if(showStats) invalidate()
             }
         } }).also { it.start() }
     }
 
     fun disconnect() {
+        fingers.finish()
         generation++
         link?.close()
         link = null
         kritaFocused = false
+        profile = 0
         statusText = "Waiting for USB"; stateChanged(statusText)
         shortcutFocus(false)
         contactId = -1
@@ -74,6 +83,7 @@ internal class PenPad(context: Context, private val transport: DrawingTransport,
     fun shortcut(key: Int, action: Int) = link?.shortcut(key, action) == true
 
     fun cancelPen() {
+        fingers.finish()
         link?.send(ByteArray(RECORD_SIZE).apply { this[0] = Kind.CANCEL.code.toByte() })
         contactId = -1
         suppressStroke = true
@@ -104,7 +114,12 @@ internal class PenPad(context: Context, private val transport: DrawingTransport,
         if (action !in actions) return false
         val index = (0 until e.pointerCount).firstOrNull {
             e.getToolType(it) == MotionEvent.TOOL_TYPE_STYLUS || e.getToolType(it) == MotionEvent.TOOL_TYPE_ERASER
-        } ?: return true // Own the gesture even when a finger lands before the pen.
+        }
+        if (index == null) {
+            if (gestures && canShortcut && profile in 4..5 && contactId < 0) fingers.handle(e,width,height,viewId)
+            return true
+        }
+        fingers.finish()
         val id = e.getPointerId(index)
         val inContact = id == contactId
         val kind = when (action) {

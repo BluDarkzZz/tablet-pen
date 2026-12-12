@@ -6,7 +6,7 @@ namespace TabletPen;
 internal sealed record MonitorCapture(int Adapter, int Output, uint Vendor, int Rotation, Size Desktop)
 {
     public nint MonitorHandle { get; init; }
-    internal string Ffmpeg { get; init; } = Path.Combine(AppContext.BaseDirectory, "ffmpeg-8.1.2-essentials_build", "bin", "ffmpeg.exe");
+    internal string Ffmpeg { get; init; } = SupportPackage.VideoPath;
     public int RefreshHz { get; init; } = 60;
     public int LegacyHeight { get; init; } = 1080;
     [StructLayout(LayoutKind.Explicit, Size = 220)]

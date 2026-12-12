@@ -19,6 +19,6 @@
   <data name="Authorize" xml:space="preserve"><value>Unlock your tablet and allow USB debugging for this PC.</value></data>
   <data name="WifiError" xml:space="preserve"><value>This PC and tablet could not verify their Wi-Fi pairing.</value></data>
   <data name="MirrorOnlyError" xml:space="preserve"><value>The pen is connected. The mirror could not start.</value></data>
-  <data name="Waiting" xml:space="preserve"><value>Waiting for your tablet. Connect it with a USB data cable.</value></data>
+  <data name="Waiting" xml:space="preserve"><value>Waiting for your tablet</value></data>
   <data name="Connecting" xml:space="preserve"><value>Starting the mirror and connecting the pen.</value></data>
 </root>

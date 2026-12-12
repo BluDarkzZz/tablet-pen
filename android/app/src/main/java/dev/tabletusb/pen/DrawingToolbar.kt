@@ -16,11 +16,11 @@ import android.widget.LinearLayout
 import kotlin.math.roundToInt
 
 internal fun Context.dp(n: Int) = (n * resources.displayMetrics.density).roundToInt()
-internal val accent = Color.rgb(142, 224, 207)
+internal val accent = Color.rgb(173, 210, 255)
 
 internal fun Context.glass() = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-    intArrayOf(0xef34495b.toInt(),0xec162632.toInt(),0xef243746.toInt())).apply {
-    cornerRadius=dp(20).toFloat(); setStroke(dp(1),0xa08bbbc7.toInt())
+    intArrayOf(0xf2394862.toInt(),0xf01b2437.toInt(),0xf12d2e49.toInt())).apply {
+    cornerRadius=dp(26).toFloat(); setStroke(dp(1),0x8ac5d9f5.toInt())
 }
 internal fun Context.control(label: String) = Button(this).apply {
     text = label
@@ -35,11 +35,12 @@ internal fun Context.control(label: String) = Button(this).apply {
     minimumHeight = minHeight
     setPadding(dp(12), 0, dp(12), 0)
     val fill = GradientDrawable().apply {
-        cornerRadius = dp(9).toFloat()
+        cornerRadius = dp(15).toFloat()
         setColor(ColorStateList(arrayOf(intArrayOf(android.R.attr.state_selected),
-            intArrayOf()), intArrayOf(accent, 0xcc263947.toInt())))
+            intArrayOf()), intArrayOf(accent, 0x1effffff)))
+        setStroke(dp(1),0x21ffffff)
     }
-    background = RippleDrawable(ColorStateList.valueOf(0x448eE0cf), fill, null)
+    background = RippleDrawable(ColorStateList.valueOf(0x44accaff), fill, null)
     stateListAnimator = null
 }
 
@@ -47,7 +48,7 @@ internal fun Context.control(label: String) = Button(this).apply {
 internal class DrawingToolbar(
     context: Context, private val send: (Int, Int) -> Boolean, private val wifi: () -> Unit,
     private val mirror: () -> Unit, private val edit: () -> Unit, private val changed: () -> Unit,
-    private val stats: (Boolean) -> Unit
+    private val gesturesChanged: (Boolean) -> Unit, private val stats: (Boolean) -> Unit
 ) : LinearLayout(context) {
     private val prefs = context.getSharedPreferences("drawing", Context.MODE_PRIVATE)
     var latch = prefs.getBoolean("latch", false)
@@ -55,6 +56,7 @@ internal class DrawingToolbar(
     var right = prefs.getBoolean("rightRail", false)
         private set
     private var available = false
+    private var profile = 0
     private var expanded = false
     private var more = false
     private var pressing = false
@@ -131,27 +133,39 @@ internal class DrawingToolbar(
     private fun rebuild() {
         removeAllViews(); buttons.clear()
         orientation=if(portrait) HORIZONTAL else VERTICAL
-        handle.text=if(expanded) "‹" else "≡"
+        handle.text=if(expanded) (if(profile==4) "CSP  ×" else "Close") else "Tools"
         handle.contentDescription=context.getString(if(expanded) R.string.hide_tools else R.string.tools)
-        handle.setPadding(0,0,0,0); addView(handle,context.dp(48),context.dp(48))
+        handle.textSize=if(expanded && portrait) 12f else 14f
+        handle.setPadding(0,0,0,0)
+        addView(handle,context.dp(if(expanded && !portrait) 156 else 56),context.dp(48))
         if(expanded) {
-            val list=LinearLayout(context).also { it.orientation=orientation }
+            val list=GridLayout(context).apply {
+                if(portrait){orientation=GridLayout.VERTICAL;rowCount=2}
+                else {orientation=GridLayout.HORIZONTAL;columnCount=2}
+            }
             val scroll=if(portrait) HorizontalScrollView(context) else ScrollView(context)
             scroll.isVerticalScrollBarEnabled=false; scroll.isHorizontalScrollBarEnabled=false
             scroll.addView(list)
-            val extent=if(portrait) minOf(context.resources.displayMetrics.widthPixels-context.dp(72),context.dp(520))
-                else minOf((usableHeight-context.dp(74)).coerceAtLeast(context.dp(60)),context.dp(if(more) 550 else 350))
-            addView(scroll,if(portrait) extent else -2,if(portrait) -2 else extent)
-            fun item(name:String,action:()->Unit):Button {
+            val extent=if(portrait) minOf((context.resources.displayMetrics.widthPixels-context.dp(78)).coerceAtLeast(1),context.dp(520))
+                else (usableHeight-context.dp(82)).coerceAtLeast(context.dp(60))
+            addView(scroll,if(portrait) extent else -2,-2)
+            fun item(name:String,icon:Int?=null,action:()->Unit):Button {
                 val b=context.control(name)
-                b.textSize=13f; b.setPadding(context.dp(5),0,context.dp(5),0)
-                list.addView(b,LayoutParams(context.dp(64),context.dp(48)).apply {setMargins(1,1,1,1)})
+                b.textSize=if(icon==null)13f else 12f
+                b.setPadding(context.dp(3),0,context.dp(3),0)
+                if(icon!=null){
+                    b.setCompoundDrawablesWithIntrinsicBounds(0,toolIcon(icon),0,0)
+                    b.compoundDrawablePadding=context.dp(2)
+                    b.setPadding(context.dp(2),context.dp(5),context.dp(2),context.dp(3))
+                }
+                list.addView(b,GridLayout.LayoutParams().apply {width=context.dp(76);height=context.dp(50)
+                    setMargins(context.dp(2),context.dp(2),context.dp(2),context.dp(2))})
                 b.setOnClickListener { action(); schedule() }; return b
             }
             fun shortcut(id:Int,name:String) {
-                val b=item(name){ if(id<=6){release();send(id,0)} else if(latch) setHeld(id,id !in held) else send(id,1).also { if(it) send(id,2) } }
+                val b=item(name,id.takeUnless {it in 7..10}){ if(id !in 7..10){release();send(id,0)} else if(latch) setHeld(id,id !in held) else send(id,1).also { if(it) send(id,2) } }
                 b.isEnabled=available; b.isSelected=id in held; buttons[id]=b
-                if(id>=7) b.setOnTouchListener { _,e ->
+                if(id in 7..10) b.setOnTouchListener { _,e ->
                     if(latch) false else {
                         when(e.actionMasked){ MotionEvent.ACTION_DOWN -> setHeld(id,true)
                             MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL -> setHeld(id,false) }
@@ -160,16 +174,28 @@ internal class DrawingToolbar(
                 }
             }
             if(!more) {
-                listOf("Undo","Redo","Brush","Eraser","Size −","Size +").forEachIndexed { i,n -> shortcut(i+1,n) }
-                item(context.getString(R.string.more)) {more=true; rebuild()}
+                shortcut(1,"Undo"); shortcut(2,"Redo")
+                if(profile==4) shortcut(11,"Pen")
+                shortcut(3,"Brush"); shortcut(4,"Eraser")
+                if(profile==4) {shortcut(12,"Pick color");shortcut(13,"Select")}
+                shortcut(5,"Size −"); shortcut(6,"Size +")
+                item(context.getString(R.string.more),0) {more=true; rebuild()}
             } else {
                 item("Back"){release();more=false;rebuild()}
                 item("Mirror"){release();mirror()}; item("Pressure"){release();edit()}
                 listOf("Space","Ctrl","Shift","Alt").forEachIndexed { i,n->shortcut(i+7,n) }
+                val gestures=prefs.getBoolean("canvasGestures",true)
+                item("Gestures"){
+                    prefs.edit().putBoolean("canvasGestures",!gestures).apply()
+                    gesturesChanged(!gestures);rebuild()
+                }.apply {isSelected=gestures;contentDescription="Two-finger canvas gestures, "+if(gestures)"on" else "off"}
                 item(if(latch) "Latch" else "Hold"){setOptions(right,!latch)}
                 item("Stats"){val next=!prefs.getBoolean("showStats",false);prefs.edit().putBoolean("showStats",next).apply();stats(next)}
                 item("Side"){setOptions(!right,latch)}
                 item("Wi-Fi"){release();wifi()}
+            }
+            if (!portrait) scroll.layoutParams=scroll.layoutParams.apply {
+                height=minOf(extent,context.dp(((list.childCount+1)/2)*54))
             }
         }
         post(::place); schedule()
@@ -185,7 +211,13 @@ internal class DrawingToolbar(
         schedule()
     }
     fun release() { held.toList().forEach {setHeld(it,false)} }
-    fun setAvailable(value:Boolean) {
+    fun setAvailable(value:Boolean, newProfile:Int) {
+        if(profile!=newProfile){
+            release()
+            profile=newProfile
+            available=value
+            rebuild()
+        }
         available=value
         if(!value) release()
         buttons.values.forEach {it.isEnabled=value}

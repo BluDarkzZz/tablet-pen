@@ -15,9 +15,11 @@ internal sealed partial class MainWindow
     private readonly Dictionary<string,FlowLayoutPanel> pages=new();
     private readonly Dictionary<string,Button> tabs=new();
     private readonly Panel pageHost=new(){Dock=DockStyle.Fill};
-    private readonly GlassPanel hero=new(){Dock=DockStyle.Fill,Hero=true};
+    private readonly GlassPanel hero=new(){Dock=DockStyle.Fill};
     private readonly Label connection=LabelFor("",16,true), metric=LabelFor(""), device=LabelFor(""), pageTitle=LabelFor("Device",21,true);
-    private readonly ProgressBar pressure=new(){Maximum=1024,Size=new(82,6),AccessibleName="Windows pen pressure"};
+    private readonly ProgressBar pressure=new(){Maximum=1024,Size=new(120,7),AccessibleName="Windows pen pressure"};
+    private readonly Button setupGuide=ButtonFor("Setup guide");
+    private readonly Button forgetPair=ButtonFor("Forget Wi-Fi pairing");
     private readonly Label pressureValue=LabelFor("Pressure  0 / 1024",9);
     private readonly Button enrollButton=ButtonFor("Use connected USB tablet"), wifiButton=ButtonFor("Pair Wi-Fi over USB"),
         adbButton=ButtonFor("Choose ADB…"), pauseButton=ButtonFor("Pause pen"), fix=ButtonFor("Connect");
@@ -49,12 +51,12 @@ internal sealed partial class MainWindow
         int Width,int Height,int Bitrate,string Metric,string Pen);
     private static readonly JsonSerializerOptions JsonOptions=new(){PropertyNameCaseInsensitive=true};
     private Color Ink=>SystemInformation.HighContrast?SystemColors.WindowText:light?Color.FromArgb(19,39,52):Color.FromArgb(232,242,247);
-    private Color Base=>SystemInformation.HighContrast?SystemColors.Window:light?Color.FromArgb(235,242,245):Color.FromArgb(15,24,34);
-    private Color PanelColor=>SystemInformation.HighContrast?SystemColors.Window:light?Color.FromArgb(248,251,252):Color.FromArgb(24,37,49);
-    private Color Accent=>SystemInformation.HighContrast?SystemColors.Highlight:light?Color.FromArgb(193,231,225):Color.FromArgb(45,83,87);
+    private Color Base=>SystemInformation.HighContrast?SystemColors.Window:light?Color.FromArgb(239,241,247):Color.FromArgb(23,25,33);
+    private Color PanelColor=>SystemInformation.HighContrast?SystemColors.Window:light?Color.FromArgb(250,251,254):Color.FromArgb(34,38,49);
+    private Color Accent=>SystemInformation.HighContrast?SystemColors.Highlight:light?Color.FromArgb(210,226,252):Color.FromArgb(53,74,106);
     private static Label LabelFor(string text,float size=10,bool bold=false)=>new(){Text=text,AutoSize=true,
         BackColor=Color.Transparent,Font=new Font("Segoe UI",size,bold?FontStyle.Bold:FontStyle.Regular),Margin=new(0,3,6,5)};
-    private static Button ButtonFor(string text)=>new(){Text=text,AutoSize=true,MinimumSize=new(82,33),FlatStyle=FlatStyle.Flat,
+    private static Button ButtonFor(string text)=>new StudioButton(){Text=text,AutoSize=true,MinimumSize=new(82,36),FlatStyle=FlatStyle.Flat,
         Padding=new(7,2,7,2),Margin=new(0,3,8,5),Cursor=Cursors.Hand,UseVisualStyleBackColor=false};
     private static ComboBox Choice(string name,string[] items){
         var v=new ComboBox(){AccessibleName=name,DropDownStyle=ComboBoxStyle.DropDownList,Width=194,FlatStyle=FlatStyle.Flat};
@@ -69,33 +71,52 @@ internal sealed partial class MainWindow
     private static FlowLayoutPanel Line(params Control[] items){var row=Row();row.Controls.AddRange(items);return row;}
     private static Button ActionButton(string text,Action action){var b=ButtonFor(text);b.Click+=(_,_)=>action();return b;}
     private void BuildStudio(){
-        Font=new Font("Segoe UI",10);var shell=new TableLayoutPanel(){Dock=DockStyle.Fill,Padding=new(16),ColumnCount=2,RowCount=2};
-        shell.ColumnStyles.Add(new(SizeType.Absolute,185));shell.ColumnStyles.Add(new(SizeType.Percent,100));
+        Font=new Font("Segoe UI",10.5f);var shell=new TableLayoutPanel(){Dock=DockStyle.Fill,Padding=new(20),ColumnCount=2,RowCount=2};
+        shell.ColumnStyles.Add(new(SizeType.Absolute,199));shell.ColumnStyles.Add(new(SizeType.Percent,100));
         shell.RowStyles.Add(new(SizeType.Absolute,138));shell.RowStyles.Add(new(SizeType.Percent,100));
         Controls.Add(shell);hero.Margin=new(0,0,0,12);shell.Controls.Add(hero,0,0);shell.SetColumnSpan(hero,2);
         var headerLayout=new TableLayoutPanel { Dock=DockStyle.Fill, BackColor=Color.Transparent,
-            Padding=new(20,10,20,8), ColumnCount=2, RowCount=1 };
+            Padding=new(24,15,24,12), ColumnCount=2, RowCount=1 };
         headerLayout.ColumnStyles.Add(new(SizeType.Percent,100));headerLayout.ColumnStyles.Add(new(SizeType.AutoSize));
         var head=Stack();head.BackColor=Color.Transparent;head.Controls.AddRange([connection,device,metric]);
-        var meter=Stack();meter.BackColor=Color.Transparent;meter.Controls.AddRange([pressureValue,pressure]);
+        var meter=Stack();meter.BackColor=Color.Transparent;meter.Anchor=AnchorStyles.Right;meter.Controls.AddRange([pressureValue,pressure]);
+        headerLayout.Resize+=(_,_)=>{
+            var limit=new Size(Math.Max(160,headerLayout.ClientSize.Width-meter.Width-headerLayout.Padding.Horizontal-30),0);
+            foreach(var label in new[]{connection,device,metric}) label.MaximumSize=limit;
+        };
         headerLayout.Controls.Add(head,0,0);headerLayout.Controls.Add(meter,1,0);hero.Controls.Add(headerLayout);
-        var nav=new FlowLayoutPanel(){Dock=DockStyle.Fill,Padding=new(8,14,6,0),Margin=new(0,0,12,0),FlowDirection=FlowDirection.TopDown,WrapContents=false};
-        shell.Controls.Add(nav,0,1);sideControls.Add(nav);
-        nav.Controls.Add(LabelFor("Tablet Pen",16,true));nav.Controls.Add(new Panel(){Height=10,Width=1});
-        string[] icons=["◈","▣","▷","✎","⌘","⚙"];
+        var nav=new FlowLayoutPanel(){Dock=DockStyle.Fill,Padding=new(0,12,0,0),Margin=new(0,0,12,0),FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true};
+        shell.Controls.Add(nav,0,1);
+        var brand=LabelFor("Tablet Pen",16,true);brand.Margin=new(8,4,0,15);nav.Controls.Add(brand);
+        string[] icons=["\uE70A","\uE7F4","\uE714","\uED63","\uE765","\uE713"];
+        Color[] colors=[Color.RoyalBlue,Color.FromArgb(0,146,161),Color.FromArgb(134,87,212),Color.FromArgb(218,111,28),Color.FromArgb(213,68,115),Color.SlateGray];
         foreach(var (name,i) in Sections.Select((n,i)=>(n,i))){
-            var b=ButtonFor(icons[i]+"    "+T(name));b.TextAlign=ContentAlignment.MiddleLeft;b.AutoSize=false;b.Size=new(148,40);b.AccessibleName=T(name);
+            var b=new StudioButton {Text=T(name),Glyph=icons[i],GlyphColor=colors[i],Size=new(179,45),Margin=new(0,0,0,3),AccessibleName=T(name),Cursor=Cursors.Hand};
             b.Click+=(_,_)=>Navigate(name);tabs[name]=b;nav.Controls.Add(b);
             var p=new FlowLayoutPanel(){Dock=DockStyle.Fill,AutoScroll=true,FlowDirection=FlowDirection.TopDown,WrapContents=false,Padding=new(16,8,8,8)};
             pages[name]=p;pageHost.Controls.Add(p);
         }
-        var body=new TableLayoutPanel(){Dock=DockStyle.Fill,RowCount=2,ColumnCount=1,Padding=new(7),Margin=Padding.Empty};
+        var body=new TableLayoutPanel(){Dock=DockStyle.Fill,RowCount=2,ColumnCount=1,Padding=new(12),Margin=Padding.Empty};
+        body.Resize+=(_,_)=>{
+            if(body.Width<40 || body.Height<40)return;
+            using var outline=new System.Drawing.Drawing2D.GraphicsPath();
+            outline.AddRoundedRectangle(body.ClientRectangle,new Size(36,36));
+            var old=body.Region;body.Region=new Region(outline);old?.Dispose();
+        };
         body.ColumnStyles.Add(new(SizeType.Percent,100));body.RowStyles.Add(new(SizeType.AutoSize));body.RowStyles.Add(new(SizeType.Percent,100));
         pageTitle.Margin=new(16,8,0,0);body.Controls.Add(pageTitle);body.Controls.Add(pageHost);shell.Controls.Add(body,1,1);sideControls.Add(body);
         AddUsbControls();
         void Add(string name,params Control[] widgets)=>pages[name].Controls.AddRange(widgets);
-        Add("Device",LabelFor(T("Connection"),12,true),usbStatus,transportLabel,fix,Line(enrollButton,wifiButton),atLogin,
-            Line(ActionButton("Setup guide",ShowSetup),toggle),ActionButton("Forget Wi-Fi pairing",ForgetWireless));
+        setupGuide.Click+=(_,_)=>ShowSetup();
+        forgetPair.Click+=(_,_)=>ForgetWireless();
+        foreach (StudioButton b in new[]{enrollButton,displayApply,videoApply,railApply,curveApply}) b.Primary=true;
+        var preferences=LabelFor("Preferences",12,true);preferences.Margin=new(0,15,0,6);
+        Add("Device",transportLabel,usbStatus,Line(enrollButton,wifiButton),preferences,wifiOnly,atLogin,
+            Line(fix,setupGuide,toggle),forgetPair);
+        pages["Device"].Resize+=(_,_)=>{
+            int width=Math.Max(220,pages["Device"].ClientSize.Width-60);
+            usbStatus.MaximumSize=transportLabel.MaximumSize=new Size(width,0);
+        };
         displays.Width=345;
         Add("Display",Field("Monitor",displays),preview,Field("Picture area",area),regionRow,Line(displayApply,ActionButton("Alignment test",OpenAlignment)),displayResult);
         for(int i=0;i<4;i++)regionRow.Controls.Add(Field(box[i].AccessibleName!,box[i]));
@@ -104,6 +125,8 @@ internal sealed partial class MainWindow
             Field("Quality",quality),videoApply,profileResult);
         Add("Pen",Field("Pressure curve",curve),Line(levels.Select(n=>Field(n.AccessibleName!,n)).ToArray()),Line(curveApply,pauseButton,ActionButton("Pen Inspector",OpenInspector)),curveResult,stats);
         Add("Express keys",LabelFor("Krita  /  Clip Studio Paint",12,true),LabelFor("Undo   ·   Redo   ·   Brush   ·   Eraser   ·   Size −   ·   Size +"),
+            LabelFor("Clip Studio Paint adds Pen, Pick color and Select."),
+            LabelFor("Use two fingers on the canvas to pan, zoom or rotate."),
             LabelFor("Modifiers     Space   ·   Ctrl   ·   Shift   ·   Alt"),Line(Field("Toolbar side",side),Field("Modifiers",modifier)),railApply,railResult);
         log.Dock=DockStyle.None;log.Size=new(464,200);log.WordWrap=true;log.AccessibleName="Connection log";
         Add("Advanced",Line(adbButton,elevate),ActionButton("Export diagnostics…",SaveDiagnostics),LabelFor("Connection log",12,true),log);
@@ -131,7 +154,7 @@ internal sealed partial class MainWindow
         section=name;pageTitle.Text=T(name);
         foreach(var p in pages)p.Value.Visible=p.Key==name;
         pages[name].BringToFront();
-        foreach(var b in tabs)b.Value.BackColor=b.Key==name?Accent:PanelColor;
+        foreach(var b in tabs)b.Value.BackColor=b.Key==name?Accent:Base;
     }
     private void SystemThemeChanged(object sender,UserPreferenceChangedEventArgs e)=>Post(ApplyTheme);
     private void ApplyTheme(){
@@ -140,7 +163,7 @@ internal sealed partial class MainWindow
         BackColor=Base;ForeColor=Ink;
         void Style(Control parent){
             foreach(Control c in parent.Controls){
-                if(c is Button b){b.FlatStyle=FlatStyle.Flat;b.BackColor=PanelColor;b.FlatAppearance.BorderColor=light?Color.FromArgb(176,197,203):Color.FromArgb(74,94,109);}
+                if(c is Button b){b.FlatStyle=FlatStyle.Flat;b.BackColor=light?Color.White:Color.FromArgb(51,55,69);b.FlatAppearance.BorderColor=light?Color.FromArgb(215,220,232):Color.FromArgb(73,79,96);}
                 else if(c is ComboBox or NumericUpDown or TextBox)c.BackColor=PanelColor;
                 c.ForeColor=Ink;Style(c);
             }
@@ -148,6 +171,7 @@ internal sealed partial class MainWindow
         hero.Light=light;hero.BackColor=Base;hero.Invalidate();
         foreach(var c in sideControls)c.BackColor=PanelColor;
         pageHost.BackColor=PanelColor;Style(this);Navigate(section);
+        if(!SystemInformation.HighContrast)device.ForeColor=metric.ForeColor=usbStatus.ForeColor=light?Color.FromArgb(67,80,111):Color.FromArgb(189,201,225);
     }
     private void PaintCrop(object? sender,PaintEventArgs e){
         var screen=displays.SelectedItem is Display d?Screen.AllScreens.FirstOrDefault(s=>s.DeviceName==d.Name):null;
@@ -162,17 +186,66 @@ internal sealed partial class MainWindow
     private void ForgetWireless(){
         if(settings.Wifi.Length==0)return;
         if(MessageBox.Show(this,"Remove this tablet’s saved Wi-Fi pairing?","Forget Wi-Fi pairing",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
-        settings.Wifi="";if(wirelessWorker) StopWorker();ShowStatus("Wi-Fi pairing removed.");
+        settings.Wifi="";wifiOnly.Checked=false;wifiOnly.Enabled=false;
+        if(wirelessWorker) StopWorker();ShowStatus("Wi-Fi pairing removed.");
     }
     private void ShowSetup(){
-        using var wizard=new Form(){Text="Set up Tablet Pen",ClientSize=new(450,224),StartPosition=FormStartPosition.CenterParent,BackColor=Base,ForeColor=Ink,Font=Font};
+        using var wizard=new Form(){Text="Set up Tablet Pen",ClientSize=new(466,285),AutoScroll=true,StartPosition=FormStartPosition.CenterParent,BackColor=Base,ForeColor=Ink,Font=Font,AutoScaleMode=AutoScaleMode.Dpi};
         var stack=Stack();stack.Padding=new(20);wizard.Controls.Add(stack);
         var title=LabelFor("",16,true);var hint=LabelFor("");hint.MaximumSize=new(400,0);
-        var next=ButtonFor("Next");stack.Controls.AddRange([title,hint,next]);int step=0;
+        var terms=new LinkLabel {Text="Read Google’s Android SDK license",AutoSize=true,LinkColor=Ink};
+        terms.LinkClicked+=(_,_)=>System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(SupportPackage.Terms){UseShellExecute=true});
+        using var cancel=new CancellationTokenSource();
+        wizard.FormClosed+=(_,_)=>cancel.Cancel();
+        var next=new StudioButton{Text="Next",Primary=true,AutoSize=true,MinimumSize=new(112,38),Padding=new(12,3,12,3),Margin=new(0,16,0,6)};
+        stack.Controls.AddRange([title,hint,terms,next]);
+        var packages=new List<SupportPackage>();
+        try { UsbAdb.Find(settings.Adb); } catch (FileNotFoundException) { packages.Add(SupportPackage.Usb); }
+        if(!File.Exists(SupportPackage.VideoPath)) packages.Add(SupportPackage.Video);
+        bool needsUsb=packages.Contains(SupportPackage.Usb);
+        int step=packages.Count>0 ? -1 : 0;
         string[] headings=["Connect your tablet","Authorize this PC","Test pen pressure"];
         string[] tips=[T("SetupUsb"),T("SetupAllow"),T("SetupPen")];
-        void Page(){title.Text=headings[step];hint.Text=tips[step];next.Text=step==2?"Open Pen Inspector":"Next";}
-        next.Click+=(_,_)=>{if(step==0){pairRequested=true;SchedulePoll();} if(step<2){step++;Page();}else{wizard.Close();OpenInspector();}};
+        void Page(){
+            terms.Visible=step<0 && needsUsb;
+            if(step<0){
+                title.Text="Set up drawing";
+                hint.Text=(needsUsb?"Download Google’s USB tools (8 MB) after reviewing the license. ":"")+
+                    (packages.Contains(SupportPackage.Video)?"Download FFmpeg (110 MB) for screen mirroring. ":"")+
+                    "Tablet Pen verifies the files and saves them for this Windows account.";
+                next.Text=needsUsb?"Accept and download":"Download video support";
+            }else{
+                title.Text=headings[step];hint.Text=tips[step];next.Text=step==2?"Open Pen Inspector":"Next";
+            }
+        }
+        next.Click+=async (_,_)=>{
+            if(step<0){
+                next.Enabled=false;
+                try {
+                    using var client=new HttpClient {Timeout=TimeSpan.FromMinutes(2)};
+                    using var timeout=CancellationTokenSource.CreateLinkedTokenSource(cancel.Token);
+                    timeout.CancelAfter(TimeSpan.FromMinutes(10));
+                    foreach(var package in packages){
+                        hint.Text=$"Downloading {package.Name}…";
+                        var progress=new Progress<int>(n=>{
+                            if(!cancel.IsCancellationRequested && !next.Enabled)
+                                hint.Text=n==100?$"Checking and unpacking {package.Name}…":$"Downloading {package.Name}   {n}%";
+                        });
+                        await package.Install(SupportPackage.Root,client,timeout.Token,progress);
+                    }
+                    if(cancel.IsCancellationRequested)return;
+                    if(settings.Serial.Length!=0 && !needsUsb){
+                        ResetConnection(); SchedulePoll(); wizard.Close(); return;
+                    }
+                } catch(Exception ex){
+                    if(!cancel.IsCancellationRequested){hint.Text=ex.Message;next.Enabled=true;next.Text="Retry download";}
+                    return;
+                }
+                next.Enabled=true;
+            }
+            if(step==0)BeginUsbEnrollment();
+            if(step<2){step++;Page();}else{wizard.Close();OpenInspector();}
+        };
         Page();wizard.AcceptButton=next;wizard.ShowDialog(this);
     }
     private void SaveDiagnostics(){

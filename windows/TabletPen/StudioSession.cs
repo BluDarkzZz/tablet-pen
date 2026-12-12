@@ -25,7 +25,7 @@ internal sealed partial class MainWindow
     private void FixConnection(){
         string text=fix.Text;
         if(text=="Resume pen"){TogglePen();return;}
-        if(text=="Choose ADB…"){Navigate("Advanced");adbButton.PerformClick();return;}
+        if(text=="Set up USB support"){ShowSetup();return;}
         if(text=="Choose monitor"){Navigate("Display");displays.Focus();return;}
         if(text=="Pair again over USB"){if(ready && !wirelessWorker)wifiButton.PerformClick();else ShowSetup();return;}
         if(text=="Retry mirror"){if(!WorkerCommand("STUDIO {\"op\":\"retry\"}"))ConnectStudio();return;}
@@ -39,20 +39,22 @@ internal sealed partial class MainWindow
         string transport=wirelessWorker?"encrypted Wi-Fi":"USB";
         var (description,action)=true switch{
             _ when drawing && penPaused=>(T("Paused"),"Resume pen"),
-            _ when drawing=>($"Streaming over {transport}. Pen ready.",""),
+            _ when drawing=>($"Connected via {transport}",""),
             _ when settings.Paused=>("Drawing connection paused.","Resume connection"),
-            _ when diagnostic.Contains("ADB is missing",StringComparison.OrdinalIgnoreCase)=>(T("MissingAdb"),"Choose ADB…"),
+            _ when diagnostic.Contains("USB support is missing",StringComparison.OrdinalIgnoreCase)=>("USB support is ready to set up.","Set up USB support"),
             _ when diagnostic.Contains("monitor is unavailable")=>(T("MissingMonitor"),"Choose monitor"),
             _ when diagnostic.Contains("approve",StringComparison.OrdinalIgnoreCase) && settings.Serial.Length!=0=>(T("Authorize"),"Setup guide"),
             _ when diagnostic.Contains("verify",StringComparison.OrdinalIgnoreCase) || diagnostic.Contains("certificate",StringComparison.OrdinalIgnoreCase)=>(T("WifiError"),"Pair again over USB"),
             _ when penOnline && live?.Ready!=true=>(T("MirrorOnlyError"),"Retry mirror"),
             _ when ready || live!=null=>(T("Connecting"),""),
-            _ when wirelessWorker=>("Waiting for the paired tablet on Wi-Fi.","Setup guide"),
+            _ when wirelessWorker=>("Waiting for Wi-Fi","Setup guide"),
             _ =>(T("Waiting"),"Setup guide")
         };
         if(connection.Text!=description)connection.Text=description;
         fix.Visible=action.Length!=0;fix.Text=action;
-        device.Text=live==null?"Waiting for device details":$"{live.Model}   ·   {live.Width} × {live.Height}   ·   {live.Codec}   ·   {live.Bitrate/1e6:F1} Mb/s target";
+        setupGuide.Visible=action!="Setup guide";
+        forgetPair.Visible=settings.Wifi.Length>0;
+        device.Text=live==null?(wirelessWorker?"Open Tablet Pen on the paired tablet.":settings.Paused?"Resume to reconnect your tablet.":"Connect and unlock your tablet to begin."):$"{live.Model}   ·   {live.Width} × {live.Height}   ·   {live.Codec}   ·   {live.Bitrate/1e6:F1} Mb/s target";
         var fields=live?.Choice.Split(',');
         metric.Text=fields?.Length==11?$"{fields[1]}   ·   {fields[2]} FPS target   ·   {(live!.Metric.Length>0?live.Metric:"Measuring decoder")}":"";
         transportLabel.Text=$"Pen   {(penOnline?transport:"Waiting")}       Mirror   {(live?.Ready==true?transport:"Waiting")}       Wi-Fi   {(settings.Wifi.Length>0?"Paired":"Unpaired")}";

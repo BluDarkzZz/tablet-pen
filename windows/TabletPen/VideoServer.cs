@@ -39,7 +39,7 @@ internal sealed class VideoServer(string monitorName, MirrorState? mirror = null
     {
         client.NoDelay = true;
         client.SendBufferSize = 64 * 1024;
-        client.SendTimeout = 200;
+        client.SendTimeout = stream is System.Net.Security.SslStream ? 1500 : 200;
         var hello = new byte[8];
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stop);
         deadline.CancelAfter(3000);

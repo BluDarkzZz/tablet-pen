@@ -1,6 +1,12 @@
 # Changelog
 
-## 0.1.0 — Unreleased
+## 0.2.0 — 2026-12-12
+
+- Add a two-column touch toolbar and a Clip Studio Paint layout with Pen, Pick color, Select and the CSP Redo binding. Two fingers control the canvas in drawing apps with native touch gestures enabled.
+- Confirm a sustained cable change before switching between USB and Wi-Fi, or lock the session to Wi-Fi while charging. Recover from short video delays at a fresh keyframe and refresh the paired tablet’s address over USB.
+- Download and verify USB support and FFmpeg from the Windows setup guide. Refresh the light and dark desktop controls and tablet toolbar.
+
+## 0.1.0 — Preview
 
 First public-release candidate, following private development builds through 0.5.9. Android version code 15 preserves upgrade ordering for installations signed with the same key.
 
