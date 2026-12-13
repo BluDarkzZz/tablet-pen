@@ -7,7 +7,7 @@
   <data name="Display" xml:space="preserve"><value>Display</value></data>
   <data name="Video" xml:space="preserve"><value>Video</value></data>
   <data name="Pen" xml:space="preserve"><value>Pen</value></data>
-  <data name="Express keys" xml:space="preserve"><value>Express keys</value></data>
+  <data name="Express keys" xml:space="preserve"><value>Touch and keys</value></data>
   <data name="Advanced" xml:space="preserve"><value>Advanced</value></data>
   <data name="Connection" xml:space="preserve"><value>Connection</value></data>
   <data name="SetupUsb" xml:space="preserve"><value>Unlock your tablet and connect a USB data cable. In Android Developer options, turn on USB debugging.</value></data>

@@ -14,8 +14,10 @@ import kotlin.math.PI
 internal class PenPad(context: Context, private val transport: DrawingTransport, var curve: PressureCurve, private val stateChanged: (String) -> Unit, val shortcutFocus: (Boolean) -> Unit) : View(context) {
     private var link: PenLink? = null
     private val fingers = CanvasFingers { link?.touch(it) == true }
-    var gestures = context.getSharedPreferences("drawing", Context.MODE_PRIVATE).getBoolean("canvasGestures", true)
-        set(value) { if (!value) fingers.finish(); field=value }
+    var touchMode = TouchMode.load(context.getSharedPreferences("drawing", Context.MODE_PRIVATE))
+        set(value) { if (value != field) fingers.finish(); field = value }
+    var directAvailable = false
+        private set
     var profile = 0
         private set
     private var generation = 0
@@ -57,9 +59,15 @@ internal class PenPad(context: Context, private val transport: DrawingTransport,
                     if(showStats) invalidate()
                 }
             }
-        }, { focused -> post {
+        }, { supported -> post {
             if (generation == current) {
-                if (profile != focused) fingers.finish()
+                if (!supported) fingers.finish()
+                directAvailable = supported
+                shortcutFocus(canShortcut)
+            }
+        } }, { focused -> post {
+            if (generation == current) {
+                if (profile != focused && touchMode == TouchMode.Gestures) fingers.finish()
                 profile = focused
                 kritaFocused = focused != 0
                 shortcutFocus(kritaFocused && !paused)
@@ -73,6 +81,7 @@ internal class PenPad(context: Context, private val transport: DrawingTransport,
         generation++
         link?.close()
         link = null
+        directAvailable = false
         kritaFocused = false
         profile = 0
         statusText = "Waiting for USB"; stateChanged(statusText)
@@ -111,12 +120,21 @@ internal class PenPad(context: Context, private val transport: DrawingTransport,
             cancelPen()
             return true
         }
+        if (!hasWindowFocus()) return true
         if (action !in actions) return false
         val index = (0 until e.pointerCount).firstOrNull {
             e.getToolType(it) == MotionEvent.TOOL_TYPE_STYLUS || e.getToolType(it) == MotionEvent.TOOL_TYPE_ERASER
         }
         if (index == null) {
-            if (gestures && canShortcut && profile in 4..5 && contactId < 0) fingers.handle(e,width,height,viewId)
+            val enabled = when (touchMode) {
+                TouchMode.Direct -> directAvailable
+                TouchMode.Gestures -> profile in 4..5
+                TouchMode.Off -> false
+            }
+            if (enabled && !paused && contactId < 0 && viewId != 0) {
+                if (action == MotionEvent.ACTION_DOWN) requestUnbufferedDispatch(e)
+                fingers.handle(e,width,height,viewId,touchMode)
+            }
             return true
         }
         fingers.finish()

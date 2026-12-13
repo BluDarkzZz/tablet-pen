@@ -59,6 +59,12 @@ internal sealed class NativePen : IDisposable
     {
         if (IntPtr.Size != 8 || Marshal.SizeOf<PointerInfo>() != 96 || Marshal.SizeOf<PenInfo>() != 120)
             throw new PlatformNotSupportedException("The pen helper requires the x64 Windows ABI.");
+        Reset();
+    }
+
+    internal void Reset()
+    {
+        Dispose();
         handle = CreateSyntheticPointerDevice(Pen, 1, 3); // POINTER_FEEDBACK_NONE
         if (handle == 0) throw new Win32Exception(Marshal.GetLastWin32Error(), "Cannot create a Windows pen device.");
     }

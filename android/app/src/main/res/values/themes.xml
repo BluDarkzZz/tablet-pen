@@ -1,7 +1,12 @@
 <resources>
     <style name="TabletTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:colorAccent">#126D67</item>
-        <item name="android:windowBackground">#101C25</item>
+        <item name="android:colorAccent">#0066E3</item>
+        <item name="android:alertDialogTheme">@style/GlassSheet</item>
+        <item name="android:windowBackground">#E5F1FF</item>
         <item name="android:windowActionModeOverlay">true</item>
+    </style>
+    <style name="GlassSheet" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:colorAccent">#0066E3</item>
     </style>
 </resources>

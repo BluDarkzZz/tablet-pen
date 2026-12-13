@@ -8,6 +8,13 @@ internal data class TabletDisplay(val screen: PixelSize, val density: Int, val h
     val left: Int, val top: Int, val right: Int, val bottom: Int, val view: PixelSize, val maxHzMilli: Int)
 internal data class MonitorInfo(val size: PixelSize, val hz: Int, val initialHeight: Int, val codecs: Boolean)
 internal data class MirrorOffer(val choice: MirrorChoice, val codec: VideoCodec, val decoder: String, val size: PixelSize, val fields: IntArray)
+
+// Lower only the wire bitrate for this connection. Leave the saved quality, FPS,
+// codec and view geometry alone, including on return to USB.
+internal fun MirrorOffer.reduceWirelessRate(): MirrorOffer? {
+    if (fields.size != 30 || fields[27] <= 0) return null
+    return copy(fields = fields.copyOf().apply { this[27]-- })
+}
 internal data class MirrorImage(val revision: Int, val id: Int, val desktop: PixelSize, val crop: PixelBox,
     val encoded: PixelSize, val fps: Int, val bitrate: Int, val mode: Framing)
 

@@ -1,6 +1,6 @@
 # Security
 
-Tablet Pen gives a connected device the ability to see a selected monitor and inject desktop-wide Windows pen input. Drawing shortcuts additionally synthesize a fixed set of keys when Krita or Clip Studio Paint is in the foreground. A two-finger gesture can send Windows touch contacts to the foreground drawing app, including its controls. Turn it off in **More → Gestures** on the tablet. Use trusted devices and cables, approve the intended ADB host on the tablet, and run the companion as a standard Windows user.
+Tablet Pen lets a connected device see a selected monitor and send Windows pen and touch input. **Touch** lets a finger operate any app or control on the mirrored desktop. **Gestures** limits two-finger input to the foreground drawing app. Select **Pen only** with the hand button on the tablet or under **Touch and keys** on Windows to disable finger input on the mirror. The mode is an input preference, not an access control for an untrusted peer. Shortcuts send a fixed set of keys when Krita or Clip Studio Paint is in the foreground. Use trusted devices and cables, approve the intended ADB host on the tablet, and run the companion as a standard Windows user.
 
 ## Connection boundaries
 

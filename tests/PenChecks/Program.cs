@@ -108,6 +108,9 @@ Require(!UsbAdb.Complete("UsbFfs tcp:39871 tcp:39871\nUsbFfs tcp:39872 tcp:9999"
 Require(UsbAdb.Complete("UsbFfs tcp:39872 tcp:39872\r\nUsbFfs tcp:39871 tcp:39871"), "Complete USB mapping");
 Console.WriteLine("Passed USB transport identity and tunnel repair checks.");
 var handoff = new UsbHandoff();
+Require(UsbHandoff.IsStreaming(true,true,1000,4400),"Healthy pen and decoder override a missing ADB device");
+Require(!UsbHandoff.IsStreaming(false,true,1000,1200) && !UsbHandoff.IsStreaming(true,false,1000,1200)
+    && !UsbHandoff.IsStreaming(true,true,1000,6000),"Real disconnect or stale state permits repair");
 Require(!handoff.Confirm("missing",0),"Keep USB through one missing poll");
 handoff.Reset();
 Require(!handoff.Confirm("missing",1500) && !handoff.Confirm("missing",3000) && handoff.Confirm("missing",4500),"Sustained loss selects Wi-Fi");
@@ -166,6 +169,14 @@ foreach (var (tool,key) in new[] { (DrawingKey.Pen,'P'), (DrawingKey.Eyedropper,
 var touchBytes = new byte[64];
 Convert.FromHexString("090012343E8000003F0000003F4000003F800000").CopyTo(touchBytes,0);
 Require(TouchFrame.Parse(touchBytes) == new TouchFrame(0,0x1234,new(.25f,.5f),new(.75f,1)), "Touch wire coordinates");
+var directTouch = (byte[])touchBytes.Clone();
+directTouch[0] = 10; directTouch[20] = 1;
+Require(TouchFrame.Parse(directTouch, true) == new TouchFrame(0,0x1234,new(.25f,.5f),new(.75f,1),1,true), "Direct touch coordinates");
+try { TouchFrame.Parse(directTouch); throw new Exception("Unnegotiated touch accepted"); } catch (InvalidDataException) { }
+foreach (byte mask in new byte[] {0,2,3,4,255}) {
+    directTouch[20] = mask;
+    try { TouchFrame.Parse(directTouch, true); throw new Exception("Bad initial mask"); } catch (InvalidDataException) { }
+}
 foreach(var index in new[]{0,1,4,63}) {
     var bad=(byte[])touchBytes.Clone(); bad[index]=255;
     try { TouchFrame.Parse(bad); throw new Exception("Malformed touch accepted"); } catch(InvalidDataException) { }

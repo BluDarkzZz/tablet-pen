@@ -2,21 +2,23 @@
 
 Tablet Pen turns an Android stylus tablet into a pen display for Windows. The tablet mirrors one selected monitor and sends pressure, hover and tilt to the PC as Windows Ink input. Use a USB data cable for automatic reconnect, or pair over USB to draw over encrypted Wi-Fi.
 
-**Status: experimental.** Version 0.2.0 is a preview release. USB trusts processes with access to its loopback endpoints. Use a trusted tablet and PC. WinTab-only apps cannot receive this Windows Ink pen. Displayed FPS depends on the GPU, decoder, content and panel. [Security and trust boundaries](SECURITY.md)
+**Version 0.2.1 is an experimental preview.** USB trusts processes with access to its loopback endpoints. Use a trusted tablet and PC. WinTab-only apps cannot receive this Windows Ink pen. Displayed FPS depends on the GPU, decoder, content and panel. [Security and trust boundaries](SECURITY.md)
 
-[Download the Windows x64 ZIP and Android APK](https://github.com/BluDarkzZz/tablet-pen/releases/tag/v0.2.0)
+[Download Tablet Pen 0.2.1](https://github.com/BluDarkzZz/tablet-pen/releases/tag/v0.2.1) · [Windows x64 ZIP including the APK](https://github.com/BluDarkzZz/tablet-pen/releases/download/v0.2.1/TabletPen-0.2.1-windows-x64-review.zip) · [Android APK](https://github.com/BluDarkzZz/tablet-pen/releases/download/v0.2.1/TabletPen-0.2.1-review.apk)
 
 ## Features
 
 - Mirror the whole monitor, fill the tablet with a centered crop, or draw into a selected monitor region. Input follows the same rectangle as the video.
 - Select resolution, frame-rate target, quality and codec. Auto prefers hardware HEVC and can fall back to H.264.
 - Adjust the three-point pressure curve, use Clip Studio Paint shortcuts and two-finger gestures, and inspect pressure at each stage of a stroke.
+- Tap the hand on the tablet or open **Touch and keys** on Windows. Select **Touch** for desktop taps and drags, **Gestures** for two fingers in drawing apps, or **Pen only** to ignore all fingers on the mirror. The tablet stores your choice. Update both apps for direct touch.
 - Switch automatically between USB and paired Wi-Fi. Pen and video use separate mutually authenticated TLS connections on Wi-Fi.
 
 ## Development checks
 
 | Configuration | Observed during development |
 |---|---|
+| 0.2.1 on an Android emulator and Windows 11 | In-place update from 0.2.0, direct touch, pen-only mode and repeated USB launches across USB tunnels, relayed TLS and return to USB |
 | 0.2.0 on an Android emulator and Windows 11 | In-place update from 0.1.0, shortcut events, two-finger input, pen and video over USB tunnels and relayed TLS, then USB again |
 | Earlier builds on Windows 11 x64 and a physical Android stylus tablet with a 2800 × 1840 display | Monitor mirroring, pen mapping and USB reconnect |
 | Krita with Windows Ink; Clip Studio Paint with TabletPC | Hover and pressure checks on USB; pressure drawing in Clip Studio Paint over Wi-Fi |
@@ -30,7 +32,7 @@ Use a Windows 11 x64 PC, an Android 8.0 or later tablet (API 26+) with a support
 
 1. Quit any older Tablet Pen instance from the Windows tray. Extract the Windows ZIP and open **TabletPen.exe**. The setup guide downloads and verifies missing USB tools and FFmpeg for your Windows account. If prompted, read Google’s license and select **Accept and download**.
 2. Unlock the tablet, enable **Developer options → USB debugging**, connect the cable, and approve the PC's RSA fingerprint. On Windows select a monitor and **Use connected USB tablet**. The companion installs its APK and opens the tablet app. **Advanced → Choose ADB** also accepts an existing installation.
-3. Open a blank canvas on that monitor. Select **Windows Ink** in Krita or **TabletPC** in Clip Studio Paint and try a light stroke. To draw wirelessly, first select **Pair Wi-Fi over USB**. Unplug to use Wi-Fi and reconnect the cable to return to USB. For wireless drawing while charging, select **Device → Use Wi-Fi only, even while charging** and open the app on the tablet.
+3. Open a blank canvas on that monitor. Select **Windows Ink** in Krita or **TabletPC** in Clip Studio Paint and try a light stroke. To draw wirelessly, first select **Pair Wi-Fi over USB**. In **Device → Auto**, unplug to use Wi-Fi and reconnect the cable to return to USB. Use **USB only** to wait for the cable after a drop or **Wi-Fi only** to stay wireless while charging.
 
 ## How it works
 

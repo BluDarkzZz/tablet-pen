@@ -30,6 +30,8 @@ class PenActivity : Activity(), SurfaceHolder.Callback {
     private val videoThread = Executors.newSingleThreadExecutor()
     private var video: VideoLink? = null
     private var resumed = false
+    private var penStarted = false
+    private val finishPause = Runnable { if (!resumed) closeSession() }
     private var surfaceReady = false
     private var generation = 0
     private val caps = MirrorCapabilities()
@@ -45,6 +47,7 @@ class PenActivity : Activity(), SurfaceHolder.Callback {
     private var probeReply: ((Boolean,String)->Unit)? = null
     private var remaining = emptyList<MirrorOffer>()
     private var editor: AlertDialog? = null
+    private var mirrorEditor: AlertDialog? = null
     private var insets = android.graphics.Rect()
     private var previousDisplay: TabletDisplay? = null
 
@@ -75,7 +78,7 @@ class PenActivity : Activity(), SurfaceHolder.Callback {
         }
         pad.showStats=prefs.getBoolean("showStats",false)
         toolbar = DrawingToolbar(this,pad::shortcut,::wifiSettings,::mirrorSettings,::pressureSettings,::publish,
-            { pad.gestures=it }) { pad.showStats=it }
+            ::touchSettings) { pad.showStats=it }
         root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         picture = SurfaceView(this)
         root.addView(picture, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
@@ -83,24 +86,29 @@ class PenActivity : Activity(), SurfaceHolder.Callback {
         root.addView(backdrop,FrameLayout.LayoutParams(-1,-1))
         root.addView(pad, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         picture.holder.addCallback(this)
-        root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> displayChanged() }
+        root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            positionTools()
+            val width = minOf(root.width - dp(32),dp(420))
+            if (width > 0 && card.layoutParams.width != width)
+                card.layoutParams = card.layoutParams.apply { this.width = width }
+            displayChanged()
+        }
         pad.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> enablePen() }
         root.addView(toolbar,FrameLayout.LayoutParams(-2,-2,Gravity.LEFT or Gravity.CENTER_VERTICAL))
         card=LinearLayout(this).apply {
-            orientation=LinearLayout.VERTICAL; background=glass(); gravity=Gravity.CENTER_HORIZONTAL
-            setPadding(dp(25),dp(22),dp(25),dp(22))
-            elevation=dp(12).toFloat()
-            addView(TabletMark(context),LinearLayout.LayoutParams(dp(64),dp(48)).apply { bottomMargin=dp(14) })
+            orientation=LinearLayout.VERTICAL; glassSurface(); gravity=Gravity.CENTER_HORIZONTAL
+            setPadding(dp(30),dp(24),dp(30),dp(26))
+            addView(TabletMark(context),LinearLayout.LayoutParams(dp(122),dp(85)).apply { bottomMargin=dp(14) })
         }
         fun cardText(size:Float,color:Int)=TextView(this).also {
             it.textSize=size;it.setTextColor(color);it.gravity=Gravity.CENTER
             card.addView(it,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
         }
-        stateTitle=cardText(23f,Color.WHITE).apply { typeface=android.graphics.Typeface.create("sans-serif-medium",0) }
-        stateHint=cardText(15f,0xffcfdaef.toInt())
+        stateTitle=cardText(24f,ink).apply { typeface=android.graphics.Typeface.DEFAULT_BOLD; letterSpacing=-.024f }
+        stateHint=cardText(16f,0xff515d72.toInt()).apply { setLineSpacing(0f,1.1f) }
         stateAction=control(getString(R.string.setup)).apply { isSelected=true }
         card.addView(stateAction,LinearLayout.LayoutParams(-1,dp(48)).apply {topMargin=dp(10)})
-        root.addView(card,FrameLayout.LayoutParams(minOf(resources.displayMetrics.widthPixels-dp(32),dp(370)),-2,Gravity.CENTER))
+        root.addView(card,FrameLayout.LayoutParams(minOf(resources.displayMetrics.widthPixels-dp(32),dp(420)),-2,Gravity.CENTER))
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             isMotionEventSplittingEnabled = true
@@ -124,15 +132,21 @@ class PenActivity : Activity(), SurfaceHolder.Callback {
     override fun onResume() {
         super.onResume()
         resumed = true
-        pad.connect()
+        root.removeCallbacks(finishPause)
+        if (!penStarted) { pad.connect(); penStarted = true }
         startVideo()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         // The tray launches this singleTop activity after restoring both USB tunnels.
-        if (resumed && intent.getBooleanExtra("preferUsb",false)) restartLinks()
+        if (intent.getBooleanExtra("preferUsb",false) && !usbReady()) {
+            closeSession()
+            if (resumed) { pad.connect(); penStarted = true; startVideo() }
+        }
     }
+
+    private fun usbReady() = pad.penStatus.startsWith("USB") && video?.usbConnected == true
 
     private fun restartLinks() {
         toolbar.release()
@@ -147,25 +161,52 @@ class PenActivity : Activity(), SurfaceHolder.Callback {
         val dialog = AlertDialog.Builder(this).setTitle("Wi-Fi pairing")
             .setPositiveButton("Close", null)
         if (transport.paired) {
-            dialog.setMessage("Paired over USB. Open Tablet Pen on the same Wi-Fi to draw wirelessly. Connecting USB switches back to the cable.")
+            dialog.setMessage("Open Tablet Pen on the paired PC on this Wi-Fi network. Choose Auto, USB only or Wi-Fi only under Device on Windows.")
             dialog.setNegativeButton("Forget PC") { _, _ -> transport.forget(); restartLinks() }
         } else {
             dialog.setMessage("Connect USB and choose Pair Wi-Fi over USB in the Windows companion.")
         }
-        dialog.show()
+        dialog.show().styleSheet()
+    }
+
+    private fun touchSettings() {
+        pad.cancelPen()
+        editor = showTouchSheet(this, pad.touchMode,
+            pad.penStatus.endsWith("pen ready") && !pad.directAvailable, ::setTouchMode)
+    }
+
+    private fun setTouchMode(mode: TouchMode) {
+        pad.touchMode = mode
+        getSharedPreferences("drawing", MODE_PRIVATE).edit().putString("touchMode",mode.name).apply()
+        toolbar.showMode(mode)
+        publish()
     }
 
     override fun onPause() {
         resumed = false
         toolbar.release()
-        stopVideo()
-        pad.disconnect()
+        pad.cancelPen()
+        // A singleTop USB launch delivers pause → new intent → resume even when
+        // the mirror never leaves the screen. End input immediately but let that
+        // lifecycle round trip finish before disposing a working pair of sockets.
+        if (usbReady()) root.postDelayed(finishPause,250) else closeSession()
         super.onPause()
     }
 
+    private fun closeSession() {
+        root.removeCallbacks(finishPause)
+        if (video != null) stopVideo()
+        if (penStarted) { pad.disconnect(); penStarted = false }
+    }
+
+    override fun onStop() {
+        closeSession()
+        super.onStop()
+    }
+
     override fun onDestroy() {
+        closeSession()
         picture.holder.removeCallback(this)
-        stopVideo()
         videoThread.shutdown()
         super.onDestroy()
     }
@@ -187,7 +228,7 @@ class PenActivity : Activity(), SurfaceHolder.Callback {
         video = VideoLink(transport, picture.holder.surface, File(cacheDir, "mirror.log"), { monitor -> ui {
             monitorInfo = monitor; previousDisplay = null; lastMetric=""; confirmed=null; remoteDraft++
             image = null; rendered = false; pad.useView(0)
-            editor?.dismiss(); connectionCard()
+            mirrorEditor?.dismiss(); connectionCard()
             if (monitor != null) {
                 if (!mirrorPrefs.contains("choice") && monitor.initialHeight == 720) choice = MirrorChoice(Resolution.HD)
                 displayChanged()
@@ -195,6 +236,7 @@ class PenActivity : Activity(), SurfaceHolder.Callback {
         } }, { next, ready -> ui {
             if (next.revision == requestedId) {
                 image = next; rendered = ready
+                if (!ready) { pad.useView(0); connectionCard() }
                 fit(next)
                 if (ready) {
                     confirmed = choice
@@ -256,7 +298,7 @@ class PenActivity : Activity(), SurfaceHolder.Callback {
             it.screen == display.screen && it.rotation == display.rotation && it.density == display.density
         } == true) return
         previousDisplay = display
-        editor?.dismiss(); request(choice)
+        mirrorEditor?.dismiss(); request(choice)
     }
     private fun request(next: MirrorChoice) {
         val monitor = monitorInfo ?: return
@@ -320,6 +362,7 @@ class PenActivity : Activity(), SurfaceHolder.Callback {
         }
         remoteDraft++
         editor = showMirrorEditor(this,choice,monitor,tabletDisplay(),caps,picture,image?.crop,::probe,::request)
+        mirrorEditor = editor
     }
     private fun positionTools() {
         if(!::toolbar.isInitialized || root.height<1)return
@@ -338,13 +381,14 @@ class PenActivity : Activity(), SurfaceHolder.Callback {
             authFailed -> getString(R.string.wifi_error)
             debugOff -> getString(R.string.debug_off)
             monitorInfo!=null -> getString(R.string.connecting)
-            pad.penStatus.endsWith("pen ready") -> "The pen is connected. The mirror could not start."
+            pad.penStatus.endsWith("pen ready") -> "Waiting for the mirror"
             else -> getString(R.string.wait_tablet)
         }
         stateHint.text=when {
             pausedPen && ready -> "Resume pen from the Windows tray."
             authFailed -> "Pair again over USB from Device on the PC."
-            monitorInfo!=null -> ""
+            monitorInfo!=null -> "Your drawing surface will appear here."
+            pad.penStatus.endsWith("pen ready") -> "Your pen is connected. Check the display settings on Windows."
             transport.paired -> getString(R.string.wifi_hint)
             else -> getString(R.string.usb_hint)
         }
@@ -356,7 +400,7 @@ class PenActivity : Activity(), SurfaceHolder.Callback {
             else if(pad.penStatus.endsWith("pen ready")) restartLinks() else
                 AlertDialog.Builder(this).setTitle(R.string.setup).setMessage(
                     "On Windows, open Tablet Pen. Connect and unlock this tablet, enable USB debugging, and allow this PC. For Wi-Fi, pair once over USB and open both apps on the same network.")
-                    .setPositiveButton("Close",null).show()
+                    .setPositiveButton("Close",null).show().styleSheet()
         }
     }
     private fun pressureSettings() {
@@ -376,7 +420,7 @@ class PenActivity : Activity(), SurfaceHolder.Callback {
             .put("ready",rendered && pad.viewId==frame.id).put("choice",current.save()).put("curve",pad.curve.encode())
             .put("right",toolbar.right).put("latch",toolbar.latch).put("codec",activeCodec).put("width",frame.encoded.w)
             .put("height",frame.encoded.h).put("bitrate",frame.bitrate).put("metric",lastMetric.take(120))
-            .put("pen",pad.penStatus.take(80)))
+            .put("touch",pad.touchMode.label).put("pen",pad.penStatus.take(80)))
     }
     private fun remote(cmd:JSONObject) {
         val op=cmd.optString("op")
@@ -391,6 +435,16 @@ class PenActivity : Activity(), SurfaceHolder.Callback {
             reply(false,"The tablet view changed or its editor is open. Try again.");return
         }
         when(op) {
+            "touch" -> {
+                val mode = TouchMode.entries.firstOrNull { it.label == cmd.optString("mode") }
+                if (mode == null || pad.touchMode.label != cmd.optString("base") ||
+                    mode == TouchMode.Direct && !pad.directAvailable) {
+                    reply(false,"Check the current touch setting and connection.")
+                    return
+                }
+                setTouchMode(mode)
+                reply(true,"Touch controls saved.")
+            }
             "probe","apply" -> {
                 val raw=cmd.optString("choice")
                 val next=MirrorChoice.load(raw)

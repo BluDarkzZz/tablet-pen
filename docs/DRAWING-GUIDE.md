@@ -20,7 +20,7 @@ To check the glass toolbar, connect the enrolled tablet over USB with 1080p Fit,
 
 ## One-time setup
 
-On Windows, double-click the Tablet Pen tray icon to open Device, Display, Video, Pen, Express keys or Advanced. Changes to video and framing are checked against the tablet and the PC before **Apply changes** becomes available. The header shows the active codec and measured decoder rate. **Pause pen** releases the stroke and held shortcuts while video continues. **Advanced → Export diagnostics…** saves the current session details locally.
+On Windows, double-click the Tablet Pen tray icon to open Device, Display, Video, Pen, Touch and keys or Advanced. Changes to video and framing are checked against the tablet and the PC before **Apply changes** becomes available. The Device page shows the active codec and measured decoder rate. **Pause pen** releases the stroke and held shortcuts while video continues. **Advanced → Export diagnostics…** saves the current session details locally.
 
 On the tablet, tap the glass **Tools** handle to open the shortcut rail. Drag the handle to move it to the other edge. **More** contains Mirror, Pressure, modifiers, Stats and Wi-Fi. The rail folds after seven seconds of inactivity. Opening it keeps the video and pen bounds fixed. Touch operates the controls and the stylus draws on the picture beneath them.
 
@@ -61,13 +61,13 @@ The integration check `pwsh -File .\tests\CheckWifi.ps1` expects a paired, conne
 
 On Windows ADB backends that leave a disconnected transport absent until the next rescan, `pwsh -File .\tests\CheckWifi.ps1 -HostReconnect` exercises the tray's automatic handoff with the cable seated. It interrupts the enrolled ADB transport while the drawing app stays open, watches both Wi-Fi connections appear, then waits for both local USB streams to return. Backends that restore ADB immediately may require the physical test to observe the wireless interval.
 
-In **Device**, enable **Use Wi-Fi only, even while charging** to keep a paired session wireless through cable changes. Open Tablet Pen on the tablet in this mode. Clear the checkbox for automatic switching. In automatic mode the companion checks that the cable stays present and both USB tunnels work before leaving Wi-Fi.
+In **Device**, select **Wi-Fi only** to keep a paired session wireless while charging. Open Tablet Pen on the tablet in this mode. Select **USB only** to wait for USB after a cable drop without switching to Wi-Fi. Select **Auto** to restore automatic switching. In automatic mode the companion checks that the cable stays present and both USB tunnels work before leaving Wi-Fi.
 
 ## Draw in Krita
 
 Click the canvas on Windows. The tablet enables its drawing shortcuts when Krita or Clip Studio Paint is in the foreground. Tap **Tools** to expand the glass rail. Touch operates the buttons, and the stylus draws through them at the same monitor coordinates.
 
-In Clip Studio Paint, the rail also offers **Pen** (P), **Pick color** (I) and **Select** (M). Redo uses Ctrl+Y. These keys follow the app’s default shortcut bindings. Pan with two fingers, pinch to zoom or twist to rotate the canvas when those gestures are enabled in Clip Studio Paint. **More → Gestures** toggles canvas touch on this tablet. A single finger on the picture leaves the canvas alone. [CSP tool shortcuts](https://help.clip-studio.com/en-us/manual_en/780_shortcuts/Tool_Shortcuts.htm) · [CSP touch preferences](https://help.clip-studio.com/en-us/manual_en/750_gestures/Basic_touch_gestures.htm)
+In Clip Studio Paint, the rail also offers **Pen** (P), **Pick color** (I) and **Select** (M). Redo uses Ctrl+Y. These keys follow the app’s default shortcut bindings. Pan with two fingers, pinch to zoom or twist to rotate the canvas when those gestures are enabled in Clip Studio Paint. Tap the hand beside **Tools** or open **Touch and keys** on Windows. Choose **Touch** to tap and drag anywhere on the mirrored desktop or **Gestures** to use two fingers only in the foreground drawing app. Choose **Pen only** for palm protection. The shortcut rail stays usable in all three modes and the tablet remembers the choice. Direct touch requires both updated apps. [CSP tool shortcuts](https://help.clip-studio.com/en-us/manual_en/780_shortcuts/Tool_Shortcuts.htm) · [CSP touch preferences](https://help.clip-studio.com/en-us/manual_en/750_gestures/Basic_touch_gestures.htm)
 
 | Tablet control | Krita default |
 |---|---|
@@ -134,7 +134,7 @@ The helper attempts pen-up and out-of-range on normal shutdown, tablet loss, and
 | Symptom | What to do |
 |---|---|
 | Shortcuts are dim | Activate the Clip Studio Paint or Krita canvas on Windows and check the pen connection. The pressure editor also works offline. |
-| USB works and Wi-Fi keeps waiting | Open Tablet Pen on the tablet. Check both devices are on the same reachable LAN. Guest Wi-Fi or client isolation can block peer connections. If the tablet's IPv4 address changed, clear **Use Wi-Fi only** and reconnect USB to refresh the paired address. |
+| USB works and Wi-Fi keeps waiting | Open Tablet Pen on the tablet. Check both devices are on the same reachable LAN. Guest Wi-Fi or client isolation can block peer connections. If the tablet's IPv4 address changed, choose **Auto** and reconnect USB to refresh the paired address. |
 | Wi-Fi authentication fails | Check both devices' date and time. Re-pair over USB after reinstalling the Android app, clearing its data or changing Windows accounts. Check the Windows tray log for the channel that failed. |
 | A shortcut performs another action | Check **Settings → Configure Krita → Keyboard Shortcuts** and **Canvas Input Settings**. The tablet uses the default bindings. |
 | Curve changes look subtle | Test Soft and Firm at the same force in the local preview. In Krita, use a brush with pressure-controlled size or opacity and check its pressure curve. |

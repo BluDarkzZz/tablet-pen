@@ -1,36 +1,89 @@
 package dev.tabletusb.pen
 
+import android.content.SharedPreferences
+import android.os.Build
 import android.view.MotionEvent
 import java.nio.ByteBuffer
 
-internal fun fingerFrame(action: Int, view: Int, ax: Float = 0f, ay: Float = 0f, bx: Float = 0f, by: Float = 0f): ByteArray =
-    ByteBuffer.allocate(RECORD_SIZE).put(9).put(action.toByte()).putShort(view.toShort())
-        .putFloat(ax).putFloat(ay).putFloat(bx).putFloat(by).array()
+internal enum class TouchMode(val label: String, val detail: String) {
+    Direct("Touch", "Tap, drag and scroll across Windows. Use two fingers to zoom."),
+    Gestures("Gestures", "Use two fingers in Clip Studio Paint or Krita. Ignore single touches."),
+    Off("Pen only", "Ignore fingers on the mirror. The tablet controls still work.");
+
+    companion object {
+        fun load(prefs: SharedPreferences): TouchMode =
+            entries.firstOrNull { it.name == prefs.getString("touchMode", null) }
+                ?: if (prefs.getBoolean("canvasGestures", true)) Gestures else Off
+    }
+}
+
+// Type 9 is the original two-contact drawing gesture. Type 10 carries a stable
+// bit per active finger, so adding/lifting a finger keeps the other contact alive.
+internal fun fingerFrame(action: Int, view: Int, ax: Float = 0f, ay: Float = 0f, bx: Float = 0f, by: Float = 0f,
+                         mask: Int? = null): ByteArray =
+    ByteBuffer.allocate(RECORD_SIZE).put(if (mask == null) 9 else 10).put(action.toByte()).putShort(view.toShort())
+        .putFloat(ax).putFloat(ay).putFloat(bx).putFloat(by).put((mask ?: 0).toByte()).array()
+
+internal data class Finger(val id: Int, val x: Float, val y: Float)
 
 internal class CanvasFingers(private val send: (ByteArray) -> Boolean) {
     private var first = -1
     private var second = -1
     private var view = 0
+    private var direct = false
+    private val active get() = first >= 0 || second >= 0
+
     fun finish(cancel: Boolean = true) {
-        if (first >= 0) send(fingerFrame(if (cancel) 3 else 2,view))
+        if (active) send(fingerFrame(if (cancel) 3 else 2, view, mask = if (direct) 0 else null))
         first = -1
         second = -1
     }
 
-    fun handle(e: MotionEvent, width: Int, height: Int, viewId: Int) {
-        val start = e.actionMasked == MotionEvent.ACTION_POINTER_DOWN && e.pointerCount == 2
-        if (e.pointerCount != 2 || width < 2 || height < 2 || viewId == 0 ||
-            (0..1).any { e.getToolType(it) != MotionEvent.TOOL_TYPE_FINGER }) { finish(); return }
-        if (e.actionMasked == MotionEvent.ACTION_POINTER_UP) { finish(false); return }
-        if (!start && (first < 0 || e.actionMasked != MotionEvent.ACTION_MOVE)) return
-        val a = if (start) 0 else e.findPointerIndex(first)
-        val b = if (start) 1 else e.findPointerIndex(second)
-        if (a < 0 || b < 0) { finish(); return }
-        val ax=e.getX(a)/(width-1); val ay=e.getY(a)/(height-1)
-        val bx=e.getX(b)/(width-1); val by=e.getY(b)/(height-1)
-        if (ax !in 0f..1f || ay !in 0f..1f || bx !in 0f..1f || by !in 0f..1f) { finish(); return }
-        if (send(fingerFrame(if (start) 0 else 1, viewId, ax, ay, bx, by))) {
-            first=e.getPointerId(a); second=e.getPointerId(b); view=viewId
-        } else finish()
+    fun handle(e: MotionEvent, width: Int, height: Int, viewId: Int, mode: TouchMode) {
+        if (width < 2 || height < 2 || viewId == 0 || e.pointerCount !in 1..2 ||
+            (Build.VERSION.SDK_INT >= 33 && (e.flags and MotionEvent.FLAG_CANCELED) != 0)) return finish()
+        val fingerDown = e.actionMasked == MotionEvent.ACTION_DOWN || e.actionMasked == MotionEvent.ACTION_POINTER_DOWN
+        val lifted = when (e.actionMasked) {
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> e.actionIndex
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_MOVE -> -1
+            else -> return finish()
+        }
+        val points = ArrayList<Finger>(2)
+        for (i in 0 until e.pointerCount) {
+            if (e.getToolType(i) != MotionEvent.TOOL_TYPE_FINGER) return finish()
+            val x = e.getX(i)
+            val y = e.getY(i)
+            if (!(x >= 0 && x < width && y >= 0 && y < height)) return finish()
+            if (i != lifted) points.add(Finger(e.getPointerId(i), (x/(width-1)).coerceAtMost(1f), (y/(height-1)).coerceAtMost(1f)))
+        }
+        update(points, fingerDown, viewId, mode)
+    }
+
+    internal fun update(points: List<Finger>, down: Boolean, viewId: Int, mode: TouchMode) {
+        if (mode == TouchMode.Off || viewId == 0 || points.size > 2) return finish()
+        val full = mode == TouchMode.Direct
+        if (active && (viewId != view || full != direct)) return finish()
+        if (points.isEmpty() || (!full && points.size < 2)) return finish(false)
+        val start = !active
+        if (start) {
+            // Ignore moves and second fingers after cancellation until a fresh start.
+            if (!down || points.size != (if (full) 1 else 2)) return
+            direct = full
+            view = viewId
+            first = points.first().id
+            second = points.getOrNull(1)?.id ?: -1
+        } else if (down) {
+            val added = points.singleOrNull { it.id != first && it.id != second } ?: return finish()
+            if (points.size != 2) return finish()
+            if (first < 0) first = added.id else if (second < 0) second = added.id else return finish()
+        }
+        val a = points.find { it.id == first }
+        val b = points.find { it.id == second }
+        val mask = (if (a == null) 0 else 1) or (if (b == null) 0 else 2)
+        if (mask.countOneBits() != points.size) return finish()
+        if (a == null) first = -1
+        if (b == null) second = -1
+        if (!send(fingerFrame(if (start) 0 else 1, view, a?.x ?: 0f, a?.y ?: 0f, b?.x ?: 0f, b?.y ?: 0f,
+                if (full) mask else null))) finish()
     }
 }

@@ -39,7 +39,7 @@ internal sealed class VideoServer(string monitorName, MirrorState? mirror = null
     {
         client.NoDelay = true;
         client.SendBufferSize = 64 * 1024;
-        client.SendTimeout = stream is System.Net.Security.SslStream ? 1500 : 200;
+        client.SendTimeout = stream is System.Net.Security.SslStream ? 1500 : 1000;
         var hello = new byte[8];
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stop);
         deadline.CancelAfter(3000);
@@ -276,6 +276,20 @@ internal sealed class VideoServer(string monitorName, MirrorState? mirror = null
         BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(9), size);
         // Probe replies may interleave with video, but a record must be indivisible.
         lock (stream) {
+            // A separate TLS write per header, timestamp and keyframe prefix can
+            // produce several tiny TCP packets per frame on a low-latency socket.
+            if (stream is System.Net.Security.SslStream && timing != null) {
+                int length = header.Length + size;
+                byte[] buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(length);
+                try {
+                    header.CopyTo(buffer, 0);
+                    timing.CopyTo(buffer, header.Length);
+                    sets?.CopyTo(buffer, header.Length + timing.Length);
+                    data.CopyTo(buffer, length - data.Length);
+                    stream.Write(buffer, 0, length);
+                } finally { System.Buffers.ArrayPool<byte>.Shared.Return(buffer); }
+                return;
+            }
             stream.Write(header);
             if (timing != null) stream.Write(timing);
             if (sets != null) stream.Write(sets);

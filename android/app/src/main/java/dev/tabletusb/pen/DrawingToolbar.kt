@@ -11,44 +11,48 @@ import android.view.MotionEvent
 import android.widget.Button
 import android.widget.*
 import android.view.View
-import android.content.res.Configuration
 import android.widget.LinearLayout
 import kotlin.math.roundToInt
 
 internal fun Context.dp(n: Int) = (n * resources.displayMetrics.density).roundToInt()
-internal val accent = Color.rgb(173, 210, 255)
+internal val accent = Color.rgb(0, 102, 227)
+internal val ink = Color.rgb(22, 28, 42)
 
-internal fun Context.glass() = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-    intArrayOf(0xf2394862.toInt(),0xf01b2437.toInt(),0xf12d2e49.toInt())).apply {
-    cornerRadius=dp(26).toFloat(); setStroke(dp(1),0x8ac5d9f5.toInt())
-}
 internal fun Context.control(label: String) = Button(this).apply {
     text = label
     isAllCaps = false
     textSize = 14f
     typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     setTextColor(ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled),
-        intArrayOf(android.R.attr.state_selected), intArrayOf()), intArrayOf(0xff929aa5.toInt(), Color.BLACK, Color.WHITE)))
+        intArrayOf(android.R.attr.state_selected), intArrayOf()), intArrayOf(0xff858e9c.toInt(), Color.WHITE, ink)))
     minWidth = dp(48)
     minimumWidth = minWidth
     minHeight = dp(48)
     minimumHeight = minHeight
     setPadding(dp(12), 0, dp(12), 0)
-    val fill = GradientDrawable().apply {
-        cornerRadius = dp(15).toFloat()
-        setColor(ColorStateList(arrayOf(intArrayOf(android.R.attr.state_selected),
-            intArrayOf()), intArrayOf(accent, 0x1effffff)))
-        setStroke(dp(1),0x21ffffff)
+    fun layer(vararg colors: Int) = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,colors).apply {
+        cornerRadius = dp(21).toFloat()
+        setStroke(dp(1),0x72ffffff)
+    }
+    val fill = android.graphics.drawable.StateListDrawable().apply {
+        addState(intArrayOf(android.R.attr.state_selected),layer(0xff3894ff.toInt(),accent,0xff0059d8.toInt()))
+        addState(intArrayOf(),layer(0x9affffff.toInt(),0x3ef8fbff,0x60ffffff))
     }
     background = RippleDrawable(ColorStateList.valueOf(0x44accaff), fill, null)
-    stateListAnimator = null
+    fun scaleTo(size: Float, millis: Long) = android.animation.ObjectAnimator.ofPropertyValuesHolder(this,
+        android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X,size),
+        android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y,size)).setDuration(millis)
+    stateListAnimator = android.animation.StateListAnimator().apply {
+        addState(intArrayOf(android.R.attr.state_pressed),scaleTo(.95f,65))
+        addState(intArrayOf(),scaleTo(1f,140))
+    }
 }
 
 
 internal class DrawingToolbar(
     context: Context, private val send: (Int, Int) -> Boolean, private val wifi: () -> Unit,
     private val mirror: () -> Unit, private val edit: () -> Unit, private val changed: () -> Unit,
-    private val gesturesChanged: (Boolean) -> Unit, private val stats: (Boolean) -> Unit
+    private val touchSettings: () -> Unit, private val stats: (Boolean) -> Unit
 ) : LinearLayout(context) {
     private val prefs = context.getSharedPreferences("drawing", Context.MODE_PRIVATE)
     var latch = prefs.getBoolean("latch", false)
@@ -66,13 +70,34 @@ internal class DrawingToolbar(
     private var portrait = false
     private var usableHeight = 0
     private val handle = context.control("Tools")
+    private val touch = context.control("Touch")
+    fun showMode(mode: TouchMode) {
+        val on = mode == TouchMode.Direct
+        touch.text = if (expanded) when(mode) {
+            TouchMode.Direct -> "Touch on"
+            TouchMode.Gestures -> "Gestures only"
+            TouchMode.Off -> "Touch off"
+        } else when(mode) {
+            TouchMode.Direct -> "Touch on"
+            TouchMode.Gestures -> "Touch"
+            TouchMode.Off -> "Touch off"
+        }
+        touch.isSelected = on
+        touch.contentDescription = "Touch controls, ${mode.label}"
+        val icon = context.getDrawable(R.drawable.tool_touch)?.mutate()
+        icon?.setTint(if (on) Color.WHITE else accent)
+        if (expanded) touch.setCompoundDrawablesWithIntrinsicBounds(icon,null,null,null)
+        else touch.setCompoundDrawablesWithIntrinsicBounds(null,icon,null,null)
+    }
     private var yStart = 0f
     private var offset = prefs.getFloat("railHeight",.5f)
     private var pictureBottom = 0
 
     init {
-        gravity=Gravity.CENTER; background=context.glass(); elevation=context.dp(3).toFloat()
-        setPadding(context.dp(3),context.dp(3),context.dp(3),context.dp(3))
+        gravity=Gravity.CENTER; glassSurface()
+        isClickable = true
+        setPadding(context.dp(6),context.dp(6),context.dp(6),context.dp(6))
+        touch.setOnClickListener { release(); touchSettings() }
         handle.setOnClickListener { if (expanded) fold() else { expanded=true; more=false; rebuild() } }
         var sx=0f; var sy=0f; var dragged=false
         handle.setOnTouchListener { v,e ->
@@ -104,7 +129,7 @@ internal class DrawingToolbar(
     private fun place() {
         val p=parent as? FrameLayout ?: return
         val lp=layoutParams as FrameLayout.LayoutParams
-        val margin=context.dp(6)
+        val margin=context.dp(10)
         val edge=if(right) Gravity.RIGHT else Gravity.LEFT
         val gravity=Gravity.TOP or edge
         val top=if(portrait && p.height-pictureBottom>=height+2*margin) pictureBottom+margin
@@ -132,34 +157,46 @@ internal class DrawingToolbar(
         if(e.getToolType(0) in listOf(MotionEvent.TOOL_TYPE_STYLUS,MotionEvent.TOOL_TYPE_ERASER)) false else super.dispatchHoverEvent(e)
     private fun rebuild() {
         removeAllViews(); buttons.clear()
-        orientation=if(portrait) HORIZONTAL else VERTICAL
-        handle.text=if(expanded) (if(profile==4) "CSP  ×" else "Close") else "Tools"
+        orientation=VERTICAL
+        handle.text=if(expanded) (if(profile==4) "Clip Studio Paint" else if (profile==5) "Krita" else "Tools") else "Tools"
         handle.contentDescription=context.getString(if(expanded) R.string.hide_tools else R.string.tools)
-        handle.textSize=if(expanded && portrait) 12f else 14f
-        handle.setPadding(0,0,0,0)
-        addView(handle,context.dp(if(expanded && !portrait) 156 else 56),context.dp(48))
+        handle.textSize=if(expanded) 15f else 12f
+        val gap = if(expanded) 0 else context.dp(5)
+        handle.setPadding(if(expanded) context.dp(10) else 0,gap,if(expanded) context.dp(10) else 0,gap)
+        handle.compoundDrawablePadding=context.dp(3)
+        if(expanded) handle.setCompoundDrawablesWithIntrinsicBounds(0,0,R.drawable.tool_close,0)
+        else handle.setCompoundDrawablesWithIntrinsicBounds(0,R.drawable.tool_tools,0,0)
+        val panelWidth = if(expanded) 202 else 66
+        addView(handle,context.dp(panelWidth),context.dp(if(expanded)48 else 54))
+        touch.textSize = if(expanded) 14f else 12f
+        touch.compoundDrawablePadding = context.dp(3)
+        val inset = if (expanded) context.dp(14) else 0
+        touch.setPadding(inset,gap,inset,gap)
+        showMode(TouchMode.load(prefs))
+        addView(touch,LayoutParams(context.dp(panelWidth),context.dp(if(expanded)48 else 54)).apply { topMargin=context.dp(4) })
         if(expanded) {
             val list=GridLayout(context).apply {
-                if(portrait){orientation=GridLayout.VERTICAL;rowCount=2}
-                else {orientation=GridLayout.HORIZONTAL;columnCount=2}
+                orientation=GridLayout.HORIZONTAL;columnCount=2
             }
-            val scroll=if(portrait) HorizontalScrollView(context) else ScrollView(context)
-            scroll.isVerticalScrollBarEnabled=false; scroll.isHorizontalScrollBarEnabled=false
+            val scroll=ScrollView(context)
+            scroll.isVerticalScrollBarEnabled=false
             scroll.addView(list)
-            val extent=if(portrait) minOf((context.resources.displayMetrics.widthPixels-context.dp(78)).coerceAtLeast(1),context.dp(520))
-                else (usableHeight-context.dp(82)).coerceAtLeast(context.dp(60))
-            addView(scroll,if(portrait) extent else -2,-2)
+            val extent=(usableHeight-context.dp(140)).coerceAtLeast(context.dp(60))
+            addView(scroll,-2,-2)
             fun item(name:String,icon:Int?=null,action:()->Unit):Button {
                 val b=context.control(name)
                 b.textSize=if(icon==null)13f else 12f
                 b.setPadding(context.dp(3),0,context.dp(3),0)
                 if(icon!=null){
                     b.setCompoundDrawablesWithIntrinsicBounds(0,toolIcon(icon),0,0)
+                    b.compoundDrawableTintList = ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled),intArrayOf()),
+                        intArrayOf(0xff8891a1.toInt(),accent))
                     b.compoundDrawablePadding=context.dp(2)
                     b.setPadding(context.dp(2),context.dp(5),context.dp(2),context.dp(3))
                 }
-                list.addView(b,GridLayout.LayoutParams().apply {width=context.dp(76);height=context.dp(50)
-                    setMargins(context.dp(2),context.dp(2),context.dp(2),context.dp(2))})
+                list.addView(b,GridLayout.LayoutParams().apply {width=context.dp(96);height=context.dp(56)
+                    setGravity(Gravity.CENTER)
+                    setMargins(context.dp(3),context.dp(3),context.dp(3),context.dp(3))})
                 b.setOnClickListener { action(); schedule() }; return b
             }
             fun shortcut(id:Int,name:String) {
@@ -173,7 +210,15 @@ internal class DrawingToolbar(
                     }
                 }
             }
-            if(!more) {
+            if(!more && profile == 0) {
+                shortcut(1,"Undo"); shortcut(2,"Redo")
+                item("Mirror"){mirror()}; item("Pressure"){edit()}
+                item("Wi-Fi"){wifi()}; item(context.getString(R.string.more),0) {more=true;rebuild()}
+                list.addView(TextView(context).apply {
+                    text="Focus Clip Studio Paint or Krita for shortcuts."
+                    textSize=13f; gravity=Gravity.CENTER; setTextColor(0xff526179.toInt())
+                }, GridLayout.LayoutParams().apply { columnSpec=GridLayout.spec(0,2); setGravity(Gravity.CENTER); width=context.dp(200);height=context.dp(62) })
+            } else if(!more) {
                 shortcut(1,"Undo"); shortcut(2,"Redo")
                 if(profile==4) shortcut(11,"Pen")
                 shortcut(3,"Brush"); shortcut(4,"Eraser")
@@ -184,18 +229,13 @@ internal class DrawingToolbar(
                 item("Back"){release();more=false;rebuild()}
                 item("Mirror"){release();mirror()}; item("Pressure"){release();edit()}
                 listOf("Space","Ctrl","Shift","Alt").forEachIndexed { i,n->shortcut(i+7,n) }
-                val gestures=prefs.getBoolean("canvasGestures",true)
-                item("Gestures"){
-                    prefs.edit().putBoolean("canvasGestures",!gestures).apply()
-                    gesturesChanged(!gestures);rebuild()
-                }.apply {isSelected=gestures;contentDescription="Two-finger canvas gestures, "+if(gestures)"on" else "off"}
                 item(if(latch) "Latch" else "Hold"){setOptions(right,!latch)}
                 item("Stats"){val next=!prefs.getBoolean("showStats",false);prefs.edit().putBoolean("showStats",next).apply();stats(next)}
                 item("Side"){setOptions(!right,latch)}
                 item("Wi-Fi"){release();wifi()}
             }
-            if (!portrait) scroll.layoutParams=scroll.layoutParams.apply {
-                height=minOf(extent,context.dp(((list.childCount+1)/2)*54))
+            scroll.layoutParams=scroll.layoutParams.apply {
+                height=minOf(extent,context.dp(((list.childCount+1)/2)*62))
             }
         }
         post(::place); schedule()

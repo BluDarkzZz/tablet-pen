@@ -5,7 +5,7 @@ import android.util.Log
 import java.io.DataInputStream
 import java.io.IOException
 import java.net.Socket
-import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.LinkedBlockingDeque
 import java.util.concurrent.TimeUnit
 
 internal enum class Kind(val code: Int) {
@@ -17,7 +17,20 @@ private const val PORT = 39871
 private val HELLO = byteArrayOf(0x54, 0x50, 0x45, 0x4e, 0, 4, 0, RECORD_SIZE.toByte())
 private val HEARTBEAT = ByteArray(RECORD_SIZE)
 private val CONTROLS_REQUEST = HEARTBEAT.copyOf().apply { "TPK1".toByteArray(Charsets.US_ASCII).copyInto(this,8) }
+private val TOUCH_REQUEST = HEARTBEAT.copyOf().apply { "TPT1".toByteArray(Charsets.US_ASCII).copyInto(this,8) }
 private val TRACE_HEADER = ByteArray(RECORD_SIZE).apply { this[0] = 8 }
+
+// Coalesce only pending motion from the same view and the same contacts.
+// A mask change represents a physical press/release, even during a move.
+internal fun replaceableMotion(a: ByteArray, b: ByteArray): Boolean {
+    if (a.size != RECORD_SIZE || b.size != RECORD_SIZE || a[0] != b[0]) return false
+    return when (a[0].toInt()) {
+        9, 10 -> a[1].toInt() == 1 && b[1].toInt() == 1 && a[2] == b[2] &&
+            a[3] == b[3] && a[20] == b[20]
+        Kind.HOVER.code -> a[1] == b[1] && a[54] == b[54] && a[55] == b[55]
+        else -> false
+    }
+}
 
 // Copy the bytes that the socket writer actually sends, including historical samples.
 internal fun inspectorBatch(samples: ByteArray): ByteArray {
@@ -36,11 +49,13 @@ internal fun inspectorBatch(samples: ByteArray): ByteArray {
     return output.toByteArray()
 }
 
-internal class PenLink(private val transport: DrawingTransport, private val status: (String) -> Unit, private val focus: (Int) -> Unit) : AutoCloseable {
+internal class PenLink(private val transport: DrawingTransport, private val status: (String) -> Unit,
+                       private val touchSupport: (Boolean) -> Unit, private val focus: (Int) -> Unit) : AutoCloseable {
     private data class Batch(val bytes: ByteArray, val queuedAt: Long = SystemClock.elapsedRealtime())
     private class Connection(val socket: Socket) {
-        val queue = ArrayBlockingQueue<Batch>(32)
+        val queue = LinkedBlockingDeque<Batch>(64)
         @Volatile var profile = 0
+        @Volatile var direct = false
         @Volatile var inspect = false
     }
 
@@ -69,10 +84,13 @@ internal class PenLink(private val transport: DrawingTransport, private val stat
 
     fun touch(bytes: ByteArray): Boolean {
         val connection = active ?: return false
-        return connection.profile in 4..5 && enqueue(connection, bytes)
+        return (if (bytes[0].toInt() == 10) connection.direct else connection.profile in 4..5) && enqueue(connection, bytes)
     }
 
     private fun enqueue(connection: Connection, bytes: ByteArray): Boolean {
+        val tail = connection.queue.peekLast()
+        if (!connection.inspect && tail != null && replaceableMotion(tail.bytes,bytes))
+            connection.queue.removeLastOccurrence(tail)
         // Never block Android's event dispatcher or silently drop a down/up boundary.
         if (connection.queue.offer(Batch(bytes))) return true
         // The registered socket is the underlying TCP socket, including on TLS sessions.
@@ -101,9 +119,10 @@ internal class PenLink(private val transport: DrawingTransport, private val stat
                     DataInputStream(socket.getInputStream()).readFully(reply)
                     if (!reply.contentEquals(HELLO)) throw IOException("PC protocol version mismatch")
                     output.write(CONTROLS_REQUEST)
+                    output.write(TOUCH_REQUEST)
                     val connection = Connection(socket)
                     active = connection
-                    wifiNext = false
+                    wifiNext = wifi
                     lastError = ""
                     val path = if (socket is javax.net.ssl.SSLSocket) "Wi-Fi" else "USB"
                     status("$path · pen ready")
@@ -116,6 +135,7 @@ internal class PenLink(private val transport: DrawingTransport, private val stat
                                 when (val state = input.read()) {
                                     0, 1, 4, 5 -> { connection.profile = state; focus(state) }
                                     2, 3 -> connection.inspect = state == 2
+                                    6 -> { connection.direct = true; touchSupport(true) }
                                     else -> break
                                 }
                             }
@@ -126,18 +146,20 @@ internal class PenLink(private val transport: DrawingTransport, private val stat
                     try {
                         while (running) {
                             val batch = connection.queue.poll(400, TimeUnit.MILLISECONDS)
-                            if (batch != null && SystemClock.elapsedRealtime() - batch.queuedAt > 100) {
-                                if (path == "Wi-Fi" && (batch.bytes.indices step RECORD_SIZE).all {
-                                    batch.bytes[it].toInt() == Kind.HOVER.code || batch.bytes[it].toInt() == Kind.MOVE.code
-                                }) continue
-                                throw IOException("Pen backlog exceeded 100 ms")
-                            }
+                            val delay = if (batch != null) SystemClock.elapsedRealtime() - batch.queuedAt else 0
+                            if (delay > 250) throw IOException("Pen backlog exceeded its latency limit")
+                            if (delay > 100 && batch != null && (batch.bytes.indices step RECORD_SIZE).all {
+                                batch.bytes[it].toInt() == Kind.HOVER.code || batch.bytes[it].toInt() == Kind.MOVE.code
+                            }) continue
                             val bytes = batch?.bytes ?: HEARTBEAT
                             output.write(if (batch != null && connection.inspect) inspectorBatch(bytes) else bytes)
+                            if (bytes[0].toInt() in 9..10 && bytes[1].toInt() == 0)
+                                Log.d("TabletPen", "Touch start on $path, writer queue ${delay} ms")
                         }
                     } finally {
                         socket.close()
                         reader.join()
+                        touchSupport(false)
                         focus(0)
                     }
                 }

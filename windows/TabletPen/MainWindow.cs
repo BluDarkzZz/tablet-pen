@@ -23,7 +23,22 @@ internal sealed partial class MainWindow : Form
     private PenInspector? inspector;
     private AlignmentTest? pattern;
     private Rectangle? videoCrop;
+    private (string Name, Rectangle Bounds, bool Primary)[] displayLayout = [];
+    private static (string,Rectangle,bool)[] ReadLayout() => Screen.AllScreens.OrderBy(s=>s.DeviceName)
+        .Select(s=>(s.DeviceName,s.Bounds,s.Primary)).ToArray();
     private volatile InspectorData? inspection;
+
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(nint hwnd, int attribute, ref int value, int size);
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        if (OperatingSystem.IsWindowsVersionAtLeast(10,0,22621) && !SystemInformation.HighContrast) {
+            int acrylic = 3; // DWMSBT_TRANSIENTWINDOW. Windows controls transparency and fallback.
+            _ = DwmSetWindowAttribute(Handle,38,ref acrylic,sizeof(int));
+        }
+    }
 
     public MainWindow(string? startMonitor, string? enrollSerial, bool startHidden)
     {
@@ -61,6 +76,7 @@ internal sealed partial class MainWindow : Form
 
     private void RefreshMonitors(string preferred)
     {
+        displayLayout = ReadLayout();
         filling = true;
         displays.Items.Clear();
         foreach (var s in Screen.AllScreens.OrderByDescending(s => s.Primary))
@@ -74,6 +90,7 @@ internal sealed partial class MainWindow : Form
 
     private void OnDisplayChanged(object? sender, EventArgs e) => Post(() =>
     {
+        if (displayLayout.SequenceEqual(ReadLayout())) return;
         ResetConnection();
         RefreshMonitors(settings.Monitor);
         Append("Display layout changed. Rechecking the selected monitor.");
@@ -134,6 +151,8 @@ internal sealed partial class MainWindow : Form
             Post(() =>
             {
                 if (p != worker) return;
+                if (line=="STUDIO OFF") Append("Mirror connection ended.");
+                if (line=="PEN OFF") Append("Pen connection ended.");
                 if(StudioOutput(line))return;
                 if (line.StartsWith("VIEWPORT ")) {
                     var n = line[9..].Split(' ').Select(int.Parse).ToArray();

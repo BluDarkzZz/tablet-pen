@@ -94,6 +94,10 @@ A tablet can send a 64-byte heartbeat with ASCII `TPK1` at bytes 8–11 and zero
 
 After receiving state 4 or 5, Android can send a touch record of type 9. Byte 1 is begin (0), move (1), end (2) or cancel (3). Bytes 2–3 hold the unsigned big-endian view ID. Bytes 4–19 hold two normalized x/y float pairs in stable pointer-ID order. Remaining bytes are zero. End and cancel use the last accepted positions. Windows requires an active drawing app and a matching view. It releases contacts on focus loss, pause, view changes, pen down or disconnect.
 
+After TPK1 the tablet can request direct touch with another zero-filled heartbeat containing ASCII `TPT1` at bytes 8–11. Only a peer replying with status byte 6 supports type 10. This status is independent of shortcut focus. Type 10 follows the type 9 layout with byte 20 indicating active contacts. Bit 0 is the first slot and bit 1 the second. Start with mask 1. Moves have mask 1, 2 or 3 and must retain at least one previous contact. End and cancel have mask 0. Bytes 21–63 are zero. A newly set bit presses at the provided coordinates. A cleared bit lifts at the last accepted position. Direct contacts may change application focus. A fresh start and valid viewport are required after a cancellation, pause, view change or disconnection.
+
+The optional TVID state field `touch` is `Touch`, `Gestures` or `Pen only`. An operation `touch` includes the current view, request ID, previous mode in `base` and requested `mode`. A tablet rejects stale edits and requires the pen connection to support type 10 before enabling direct input from the PC.
+
 ## Video v2 and pen v4
 
 TVID v2 uses the same local or TLS channel and three clock probes as v1. Its eight-byte hello is `54 56 49 44 00 02 00 00`. After the probes Windows sends four big-endian int32s giving physical monitor width, height, active refresh rate in Hz and initial resolution preference (0 Auto or 720). A saved tablet choice takes precedence.

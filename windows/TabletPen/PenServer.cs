@@ -72,7 +72,7 @@ internal static class PenServer
         var activeMapping = mapping;
         var keys = KritaKeyboard.Create();
         using var touch = new CanvasTouch();
-        bool extended = false, touchFailed = false;
+        bool extended = false, direct = false;
         string? focus = null;
         long lastFocusCheck = 0;
         void UpdateFocus(bool force)
@@ -83,7 +83,7 @@ internal static class PenServer
             if (focus == current) return;
             if (!string.IsNullOrEmpty(focus))
             {
-                touch.End(true);
+                if (!touch.Direct) touch.End(true);
                 keys.Release();
                 stream.WriteByte(0);
             }
@@ -140,15 +140,21 @@ internal static class PenServer
                         frame.AsSpan(8,4).SequenceEqual("TPK1"u8) && !frame.AsSpan(12).ContainsAnyExcept((byte)0)) {
                         extended = true; focus = null; UpdateFocus(true); continue;
                     }
+                    if (extended && !direct && frame.AsSpan(0,8).IndexOfAnyExcept((byte)0)<0 &&
+                        frame.AsSpan(8,4).SequenceEqual("TPT1"u8) && !frame.AsSpan(12).ContainsAnyExcept((byte)0)) {
+                        direct = true; stream.WriteByte(6); continue;
+                    }
                     bool shortcut = frame[0] == DrawingCommand.Kind;
-                    bool gesture = extended && frame[0] == TouchFrame.Kind;
-                    UpdateFocus(shortcut || (gesture && frame[1] == 0));
+                    bool gesture = extended && frame[0] is TouchFrame.Kind or TouchFrame.DirectKind;
+                    // Direct touch can change the foreground itself. Do not query a
+                    // process name synchronously on the first contact or every move.
+                    if (frame[0] != TouchFrame.DirectKind) UpdateFocus(shortcut || (gesture && frame[1] == 0));
                     if (gesture) {
-                        var fingers = TouchFrame.Parse(frame);
-                        if (!touchFailed && (pause & 1) == 0 && !string.IsNullOrEmpty(focus) &&
+                        var fingers = TouchFrame.Parse(frame, direct);
+                        if (!session.InContact && (pause & 1) == 0 && (fingers.Direct || !string.IsNullOrEmpty(focus)) &&
                             viewport != null && fingers.View == viewport.Id) {
                             try { touch.Accept(fingers, activeMapping); }
-                            catch (Win32Exception e) { touch.Dispose(); touchFailed=true; Console.WriteLine($"Canvas touch unavailable: {e.Message}"); }
+                            catch (Win32Exception e) { touch.Dispose(); Console.WriteLine($"Touch reset ({e.NativeErrorCode}): {e.Message}"); }
                         }
                         continue;
                     }
@@ -171,7 +177,16 @@ internal static class PenServer
                     Console.WriteLine("TRACE FRAME " + receivedHex);
                 }
                 long before = session.InjectionCount;
-                session.Accept(s);
+                try { session.Accept(s); }
+                catch (Win32Exception e) when (e.NativeErrorCode is 87 or 21) {
+                    // A rejected pointer sequence is local to Windows. Never replay a
+                    // failed down or drop the authenticated link to recover the device.
+                    native.Reset();
+                    session = new PenSession(activeMapping, native.Inject);
+                    keys.Release();
+                    Console.WriteLine($"Windows pen reset after {s.Kind} ({e.NativeErrorCode}). Waiting for a fresh pen down.");
+                    continue;
+                }
                 if (before == session.InjectionCount) continue;
                 double elapsed = Stopwatch.GetElapsedTime(arrival).TotalMilliseconds;
                 peakMs = Math.Max(peakMs, elapsed);
@@ -190,7 +205,7 @@ internal static class PenServer
                 }
             }
         }
-        finally { try { session.Release(); } finally { keys.Release(); if (tracing) Console.WriteLine("TRACE END"); } }
+        finally { touch.End(true); try { session.Release(); } finally { keys.Release(); if (tracing) Console.WriteLine("TRACE END"); } }
     }
 
     private static void TraceAttempt(PenInfo p, bool ok, int error) => Console.WriteLine(

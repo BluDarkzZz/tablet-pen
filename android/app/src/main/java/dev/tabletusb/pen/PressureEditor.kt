@@ -85,6 +85,7 @@ internal fun showPressureEditor(activity: Activity, initial: PressureCurve, appl
         .setView(ScrollView(activity).apply { addView(content) })
         .setNegativeButton("Cancel", null)
         .setPositiveButton("Apply") { _, _ -> apply(draft) }.show()
+    dialog.styleSheet()
     dialog.window?.setLayout(min(activity.resources.displayMetrics.widthPixels - activity.dp(12), activity.dp(520)),
         ViewGroup.LayoutParams.WRAP_CONTENT)
     return dialog
@@ -106,12 +107,12 @@ private class CurveGraph(context: Context) : View(context) {
 
     override fun onDraw(c: Canvas) {
         ink.textSize = 12 * density
-        ink.color = Color.LTGRAY
+        ink.color = 0xff627188.toInt()
         c.drawText("Output ↑", left, 15 * density, ink)
         val axis = "Pen input →"
         c.drawText(axis, right - ink.measureText(axis), height - 4 * density, ink)
         ink.strokeWidth = density
-        ink.color = 0xff45505b.toInt()
+        ink.color = 0x42627188
         for (i in 0..4) {
             c.drawLine(x(i), top, x(i), bottom, ink)
             c.drawLine(left, y(i * 25), right, y(i * 25), ink)

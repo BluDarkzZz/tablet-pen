@@ -30,6 +30,20 @@ internal sealed class TouchCheck : Form
                     if (probe.down.Count!=2 || probe.moved==0 || !probe.down.SetEquals(probe.up))
                         throw new InvalidDataException($"Windows received {probe.down.Count} downs, {probe.moved} moves and {probe.up.Count} ups");
                     Console.WriteLine("Windows delivered both touch contacts, movement and both releases to the test canvas.");
+                    probe.down.Clear(); probe.up.Clear(); probe.moved = 0;
+                    async Task Finger(byte action, byte mask, float x) {
+                        touch.Accept(new(action,1,new(x,.25f),new(.60f,x),mask,true),mapping);
+                        await Task.Delay(55);
+                    }
+                    await Finger(0,1,.30f); await Finger(1,1,.33f); await Finger(2,0,0);
+                    if (probe.down.Count!=1 || probe.moved==0 || !probe.down.SetEquals(probe.up))
+                        throw new InvalidDataException("Missing single finger drag or release.");
+                    probe.down.Clear(); probe.up.Clear(); probe.moved = 0;
+                    await Finger(0,1,.30f); await Finger(1,3,.31f); await Finger(1,3,.35f);
+                    await Finger(1,2,.36f); await Finger(1,2,.40f); await Finger(3,0,0);
+                    if (probe.down.Count!=2 || probe.moved==0 || !probe.down.SetEquals(probe.up))
+                        throw new InvalidDataException("Missing direct touch transition or cancellation.");
+                    Console.WriteLine("Single-finger drag, second finger join, first finger lift and cancel passed.");
                 } catch(Exception e){failure=e;} finally {probe.Close();}
             };
             Application.Run(probe);

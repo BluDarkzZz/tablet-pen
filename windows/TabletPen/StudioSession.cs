@@ -51,13 +51,31 @@ internal sealed partial class MainWindow
             _ =>(T("Waiting"),"Setup guide")
         };
         if(connection.Text!=description)connection.Text=description;
+        linkStatus.Text=drawing && !penPaused ? "●  "+(wirelessWorker?"Wi-Fi connected":"USB connected")
+            : penPaused || settings.Paused ? "●  Paused" : "○  Waiting";
+        touchState.Text=live?.Touch switch {
+            "Touch"=>"Tap, drag and scroll anywhere on the mirrored desktop.",
+            "Gestures"=>"Use two fingers in Clip Studio Paint or Krita. Single touches are ignored.",
+            "Pen only"=>"Fingers only operate the tablet controls. The pen still draws.",
+            _=>"Connect an updated tablet to change touch controls."
+        };
         fix.Visible=action.Length!=0;fix.Text=action;
         setupGuide.Visible=action!="Setup guide";
         forgetPair.Visible=settings.Wifi.Length>0;
         device.Text=live==null?(wirelessWorker?"Open Tablet Pen on the paired tablet.":settings.Paused?"Resume to reconnect your tablet.":"Connect and unlock your tablet to begin."):$"{live.Model}   ·   {live.Width} × {live.Height}   ·   {live.Codec}   ·   {live.Bitrate/1e6:F1} Mb/s target";
         var fields=live?.Choice.Split(',');
         metric.Text=fields?.Length==11?$"{fields[1]}   ·   {fields[2]} FPS target   ·   {(live!.Metric.Length>0?live.Metric:"Measuring decoder")}":"";
-        transportLabel.Text=$"Pen   {(penOnline?transport:"Waiting")}       Mirror   {(live?.Ready==true?transport:"Waiting")}       Wi-Fi   {(settings.Wifi.Length>0?"Paired":"Unpaired")}";
+        metric.Visible=metric.Text.Length>0;
+        var path=wirelessWorker?"Wi-Fi":"USB";
+        transportLabel.Text=$"Pen   {(penPaused?"Paused":penOnline?path:"Waiting")}       Mirror   {(live?.Ready==true?path:"Waiting")}       Wi-Fi   {(settings.Wifi.Length>0?"Paired":"Unpaired")}";
+        connectionDetail.Text=diagnostic.Length>0 && !drawing && (diagnostic.Contains("failed",StringComparison.OrdinalIgnoreCase)
+            || diagnostic.Contains("error",StringComparison.OrdinalIgnoreCase) || diagnostic.Contains("approve",StringComparison.OrdinalIgnoreCase)) ? diagnostic :
+            mode==ConnectionMode.Usb ? "Stay on the cable. If USB drops, wait for it to reconnect." :
+            mode==ConnectionMode.Wifi ? "Stay on encrypted Wi-Fi, even while charging." :
+            drawing ? (wirelessWorker?"Pen and video are encrypted over Wi-Fi.":
+            settings.Wifi.Length>0?"Unplug the cable to keep drawing over Wi-Fi.":"Pair once over USB to draw wirelessly.") :
+            diagnostic.StartsWith("Waiting for USB tablet") || diagnostic.StartsWith("Waiting for paired tablet") || diagnostic.Length==0 ?
+            "Use a USB data cable and approve this PC on the tablet." : diagnostic;
         string indicator=drawing&&!penPaused?"online":penPaused||settings.Paused?"paused":ready?"starting":"waiting";
         if(lastTray!=indicator){
             lastTray=indicator;
@@ -75,7 +93,7 @@ internal sealed partial class MainWindow
     }
     [System.Runtime.InteropServices.DllImport("user32")] private static extern bool DestroyIcon(nint handle);
     private void ResetStudio(){
-        live=null;penOnline=false;ClearProfile();SetPressure(0);UpdateStudioStatus();
+        live=null;penOnline=false;lastTabletState=0;ClearProfile();SetPressure(0);UpdateStudioStatus();
     }
     private void ClearProfile(){
         debounce.Stop();replyTimeout.Stop();waitingFor="";checkedChoice="";baseChoice="";baseCurve="";baseRail="";
@@ -105,7 +123,7 @@ internal sealed partial class MainWindow
             var state=root.Deserialize<StudioState>(JsonOptions);
             if(state==null || state.Choice?.Split(',').Length!=11 || state.Curve?.Split(',').Length!=3 || state.Pen==null || state.Metric==null)return true;
             bool viewChanged=live?.View!=state.View;
-            live=state;
+            live=state;lastTabletState=Environment.TickCount64;
             if(baseChoice!=state.Choice || viewChanged){LoadChoice(state.Choice);checkedChoice="";profileResult.Text=displayResult.Text="";}
             if(baseCurve!=state.Curve){SetLevels(state.Curve);baseCurve=state.Curve;}
             string rail=RailKey(state.Right,state.Latch);
@@ -155,13 +173,18 @@ internal sealed partial class MainWindow
     }
     private void EditorButtons(){
         bool online=live?.Ready==true;
+        foreach(StudioButton mode in touchModes) {
+            mode.Enabled=online && live?.Touch!=null && waitingFor=="";
+            mode.Selected=mode.Text==live?.Touch;
+            mode.Invalidate();
+        }
         foreach(var c in new Control[]{area,codec,fps,resolution,quality,curve,side,modifier}.Concat(box).Concat(levels))c.Enabled=online;
         displayApply.Enabled=videoApply.Enabled=online && waitingFor=="" && checkedChoice!="" && checkedChoice==Draft() && checkedChoice!=baseChoice;
         curveApply.Enabled=online && waitingFor=="" && CurveText()!=baseCurve && levels[0].Value<=levels[1].Value && levels[1].Value<=levels[2].Value;
         railApply.Enabled=online && waitingFor=="" && RailKey(side.SelectedIndex==1,modifier.SelectedIndex==1)!=baseRail;
     }
     private void SetResult(string op,string text){
-        if(op=="curve")curveResult.Text=text;else if(op=="rail")railResult.Text=text;else profileResult.Text=displayResult.Text=text;
+        if(op=="curve")curveResult.Text=text;else if(op is "rail" or "touch")railResult.Text=text;else profileResult.Text=displayResult.Text=text;
     }
     private void SendAction(string op,object payload){
         if(live==null)return;

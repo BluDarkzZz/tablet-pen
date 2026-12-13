@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1 — 2026-12-13
+
+- Add direct Windows touch, two-finger drawing gestures and a pen-only mode. Choose a mode on the tablet or PC. Process finger input without waiting for the next Android frame and combine redundant queued moves.
+- Preserve active USB sessions across repeated launch commands and temporary device discovery errors. Choose Auto, USB only or Wi-Fi only to control handoffs.
+- Recover from short video stalls at a keyframe. Reduce the Wi-Fi stream bitrate after sustained delay without changing the saved profile.
+- Refresh Windows settings and the floating tablet controls with rounded glass surfaces. Android settings sheets use system blur where available.
+
 ## 0.2.0 — 2026-12-12
 
 - Add a two-column touch toolbar and a Clip Studio Paint layout with Pen, Pick color, Select and the CSP Redo binding. Two fingers control the canvas in drawing apps with native touch gestures enabled.

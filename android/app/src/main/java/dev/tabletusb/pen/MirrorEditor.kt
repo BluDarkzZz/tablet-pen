@@ -122,6 +122,7 @@ internal fun showMirrorEditor(activity: Activity, initial: MirrorChoice, monitor
     }
     dialog.setOnDismissListener { handler.removeCallbacksAndMessages(null) }
     dialog.show()
+    dialog.styleSheet()
     dialog.window?.setLayout(minOf(activity.resources.displayMetrics.widthPixels-activity.dp(16),activity.dp(490)),ViewGroup.LayoutParams.WRAP_CONTENT)
     return dialog
 }
