@@ -11,7 +11,7 @@ internal sealed partial class MainWindow : Form
         public override string ToString() => Label;
     }
 
-    private readonly ComboBox displays = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300 };
+    private readonly ComboBox displays = new StudioChoice { AccessibleName="Monitor", Width=300 };
     private readonly Button toggle = ButtonFor("Start listening");
     private readonly Button elevate = ButtonFor("Run elevated");
     private readonly Label stats = new() { AutoSize = true, Text = "Waiting for pen samples." };
@@ -38,11 +38,23 @@ internal sealed partial class MainWindow : Form
             int acrylic = 3; // DWMSBT_TRANSIENTWINDOW. Windows controls transparency and fallback.
             _ = DwmSetWindowAttribute(Handle,38,ref acrylic,sizeof(int));
         }
+        ApplyCaptionTheme();
+    }
+
+    private void ApplyCaptionTheme()
+    {
+        if(!IsHandleCreated || !OperatingSystem.IsWindowsVersionAtLeast(10,0,22000))return;
+        int dark=light || SystemInformation.HighContrast?0:1;
+        _ = DwmSetWindowAttribute(Handle,20,ref dark,sizeof(int));
+        int caption=SystemInformation.HighContrast?-1:ColorTranslator.ToWin32(
+            light?Color.FromArgb(151,184,242):Color.FromArgb(16,36,99));
+        _ = DwmSetWindowAttribute(Handle,35,ref caption,sizeof(int));
     }
 
     public MainWindow(string? startMonitor, string? enrollSerial, bool startHidden)
     {
         Text = "Tablet Pen";
+        Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         AutoScaleMode = AutoScaleMode.Dpi;
         ClientSize = new(1000,690); MinimumSize=new(780,590);
         BuildStudio();
@@ -102,7 +114,7 @@ internal sealed partial class MainWindow : Form
         if (displays.SelectedItem is not Display display ||
             Screen.AllScreens.FirstOrDefault(s => s.DeviceName == display.Name) is not {} screen) return;
         var data = new InspectorData();
-        inspector = new PenInspector(data, new Mapping(screen.Bounds, SystemInformation.VirtualScreen.Location));
+        inspector = new PenInspector(data, new Mapping(screen.Bounds, SystemInformation.VirtualScreen.Location), light);
         inspection = data;
         inspector.FormClosed += (_, _) => { inspection = null; inspector = null; SetInspection(false); };
         inspector.Show();

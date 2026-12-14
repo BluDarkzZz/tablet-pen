@@ -51,11 +51,8 @@ class PenActivity : Activity(), SurfaceHolder.Callback {
     private var insets = android.graphics.Rect()
     private var previousDisplay: TabletDisplay? = null
 
-    private lateinit var card: LinearLayout
+    private lateinit var card: ConnectionPanel
     private lateinit var backdrop: StudioBackdrop
-    private lateinit var stateTitle: TextView
-    private lateinit var stateHint: TextView
-    private lateinit var stateAction: Button
     private var lastMetric = ""
     private var activeCodec = ""
     private var lastUiReport = 0L
@@ -78,37 +75,30 @@ class PenActivity : Activity(), SurfaceHolder.Callback {
         }
         pad.showStats=prefs.getBoolean("showStats",false)
         toolbar = DrawingToolbar(this,pad::shortcut,::wifiSettings,::mirrorSettings,::pressureSettings,::publish,
-            ::touchSettings) { pad.showStats=it }
-        root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+            ::touchSettings) { pad.showStats=it; backdrop.showBrand(!it) }
+        root = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            // The toolbar and the drawing surface may own different contacts.
+            isMotionEventSplittingEnabled = true
+        }
         picture = SurfaceView(this)
         root.addView(picture, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         backdrop=StudioBackdrop(this)
+        backdrop.showBrand(!pad.showStats)
         root.addView(backdrop,FrameLayout.LayoutParams(-1,-1))
         root.addView(pad, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         picture.holder.addCallback(this)
         root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             positionTools()
-            val width = minOf(root.width - dp(32),dp(420))
-            if (width > 0 && card.layoutParams.width != width)
-                card.layoutParams = card.layoutParams.apply { this.width = width }
+            card.resize(root.width,root.height)
             displayChanged()
         }
         pad.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> enablePen() }
+        toolbar.glassSurface(backdrop)
+        toolbar.elevation=dp(22).toFloat()
         root.addView(toolbar,FrameLayout.LayoutParams(-2,-2,Gravity.LEFT or Gravity.CENTER_VERTICAL))
-        card=LinearLayout(this).apply {
-            orientation=LinearLayout.VERTICAL; glassSurface(); gravity=Gravity.CENTER_HORIZONTAL
-            setPadding(dp(30),dp(24),dp(30),dp(26))
-            addView(TabletMark(context),LinearLayout.LayoutParams(dp(122),dp(85)).apply { bottomMargin=dp(14) })
-        }
-        fun cardText(size:Float,color:Int)=TextView(this).also {
-            it.textSize=size;it.setTextColor(color);it.gravity=Gravity.CENTER
-            card.addView(it,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(8) })
-        }
-        stateTitle=cardText(24f,ink).apply { typeface=android.graphics.Typeface.DEFAULT_BOLD; letterSpacing=-.024f }
-        stateHint=cardText(16f,0xff515d72.toInt()).apply { setLineSpacing(0f,1.1f) }
-        stateAction=control(getString(R.string.setup)).apply { isSelected=true }
-        card.addView(stateAction,LinearLayout.LayoutParams(-1,dp(48)).apply {topMargin=dp(10)})
-        root.addView(card,FrameLayout.LayoutParams(minOf(resources.displayMetrics.widthPixels-dp(32),dp(420)),-2,Gravity.CENTER))
+        card=ConnectionPanel(this,backdrop)
+        root.addView(card)
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             isMotionEventSplittingEnabled = true
@@ -158,7 +148,7 @@ class PenActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private fun wifiSettings() {
-        val dialog = AlertDialog.Builder(this).setTitle("Wi-Fi pairing")
+        val dialog = AlertDialog.Builder(this).sheetTitle("Wi-Fi pairing")
             .setPositiveButton("Close", null)
         if (transport.paired) {
             dialog.setMessage("Open Tablet Pen on the paired PC on this Wi-Fi network. Choose Auto, USB only or Wi-Fi only under Device on Windows.")
@@ -357,8 +347,8 @@ class PenActivity : Activity(), SurfaceHolder.Callback {
         pad.cancelPen()
         val monitor = monitorInfo
         if (monitor == null) {
-            AlertDialog.Builder(this).setTitle("Mirror settings").setMessage("Connect the mirror to check available resolutions.")
-                .setPositiveButton("Close",null).show(); return
+            AlertDialog.Builder(this).sheetTitle("Mirror settings").setMessage("Connect the mirror to check available resolutions.")
+                .setPositiveButton("Close",null).show().styleSheet(); return
         }
         remoteDraft++
         editor = showMirrorEditor(this,choice,monitor,tabletDisplay(),caps,picture,image?.crop,::probe,::request)
@@ -366,17 +356,27 @@ class PenActivity : Activity(), SurfaceHolder.Callback {
     }
     private fun positionTools() {
         if(!::toolbar.isInitialized || root.height<1)return
-        toolbar.configure(root.height>root.width,root.height,(root.height+pad.height)/2)
+        toolbar.configure(root.height>root.width,root.height,(root.height+pad.height)/2,
+            card.visibility==View.VISIBLE && root.width<dp(568))
     }
     private fun connectionCard() {
         val ready=rendered && pad.viewId!=0 && pad.penStatus.endsWith("pen ready")
-        card.visibility=if(ready && !pausedPen) View.GONE else View.VISIBLE
-        backdrop.visibility=if(rendered) View.GONE else View.VISIBLE
+        val panelVisibility=if(ready && !pausedPen) View.GONE else View.VISIBLE
+        if (card.visibility!=panelVisibility) {
+            card.visibility=panelVisibility
+            positionTools()
+        }
+        val artVisibility=if(rendered) View.GONE else View.VISIBLE
+        if(backdrop.visibility!=artVisibility) {
+            backdrop.visibility=artVisibility
+            card.invalidate()
+            toolbar.invalidate()
+        }
         if(ready) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if(card.visibility==View.GONE) {authFailed=false;return}
         val debugOff=!transport.paired && android.provider.Settings.Global.getInt(contentResolver,android.provider.Settings.Global.ADB_ENABLED,1)==0
-        stateTitle.text=when {
+        card.title.text=when {
             pausedPen && ready -> getString(R.string.paused)
             authFailed -> getString(R.string.wifi_error)
             debugOff -> getString(R.string.debug_off)
@@ -384,7 +384,7 @@ class PenActivity : Activity(), SurfaceHolder.Callback {
             pad.penStatus.endsWith("pen ready") -> "Waiting for the mirror"
             else -> getString(R.string.wait_tablet)
         }
-        stateHint.text=when {
+        card.hint.text=when {
             pausedPen && ready -> "Resume pen from the Windows tray."
             authFailed -> "Pair again over USB from Device on the PC."
             monitorInfo!=null -> "Your drawing surface will appear here."
@@ -392,13 +392,13 @@ class PenActivity : Activity(), SurfaceHolder.Callback {
             transport.paired -> getString(R.string.wifi_hint)
             else -> getString(R.string.usb_hint)
         }
-        stateAction.visibility=if(pausedPen && ready || monitorInfo!=null) View.GONE else View.VISIBLE
-        stateAction.text=if(debugOff) "Developer options" else if(pad.penStatus.endsWith("pen ready")) getString(R.string.retry) else getString(R.string.setup)
-        stateAction.setOnClickListener {
+        card.action.visibility=if(pausedPen && ready || monitorInfo!=null) View.GONE else View.VISIBLE
+        card.action.text=if(debugOff) "Developer options" else if(pad.penStatus.endsWith("pen ready")) getString(R.string.retry) else getString(R.string.setup)
+        card.action.setOnClickListener {
             if(debugOff) runCatching {startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))}
                 .onFailure { wifiSettings() }
             else if(pad.penStatus.endsWith("pen ready")) restartLinks() else
-                AlertDialog.Builder(this).setTitle(R.string.setup).setMessage(
+                AlertDialog.Builder(this).sheetTitle(getString(R.string.setup)).setMessage(
                     "On Windows, open Tablet Pen. Connect and unlock this tablet, enable USB debugging, and allow this PC. For Wi-Fi, pair once over USB and open both apps on the same network.")
                     .setPositiveButton("Close",null).show().styleSheet()
         }

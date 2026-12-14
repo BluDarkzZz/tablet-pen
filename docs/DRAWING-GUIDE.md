@@ -78,6 +78,12 @@ In Clip Studio Paint, the rail also offers **Pen** (P), **Pick color** (I) and *
 
 **Hold** is the default. Keep a finger on a modifier while drawing with the pen. Tap **Hold** to switch to **Latch**. Tap a modifier once to engage it and again to release it. Engaged buttons turn blue. A tool or undo/redo tap releases active modifiers before sending its shortcut. Opening the editor, switching modes, leaving Krita or losing the connection also releases them. The tablet remembers the mode and starts each new session with all keys up. [Krita brush shortcuts](https://docs.krita.org/en/reference_manual/tools/freehand_brush.html) · [Krita default actions](https://github.com/KDE/krita/blob/master/krita/krita.action)
 
+### Using fingers during a stroke
+
+Update both apps and choose **Touch**. Start a light stroke, tap a control with your other hand, then lift the finger and keep drawing. You can also start a finger drag before putting the pen down. Each input ends independently. Choose **Gestures** to keep two-finger gestures available while ignoring individual taps, or **Pen only** if your palm makes marks.
+
+Tablet Pen can forward only the contacts Android reports. If fingers stop working near the stylus, check the tablet’s palm rejection settings and try the same gesture in a second Windows app. Each drawing app decides which gestures it accepts during an active stroke.
+
 Tap **Pressure** on the tablet. **Linear** starts with a one-to-one response. **Soft** sends more output for a light touch and **Firm** sends less. Drag one of the three graph points, or tap **25%**, **50%**, or **75%** and adjust its slider. The horizontal axis is physical pen pressure and the vertical axis is output to Windows. The endpoints stay fixed and the curve can include a flat section. Draw in the test strip to see how the draft responds. **Apply** saves the curve on this tablet for future connections. **Cancel** discards the draft. **Linear → Apply** restores the original response. Krita's own global and brush curves also affect the mark.
 
 ### Try it on a blank canvas

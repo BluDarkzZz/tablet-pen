@@ -37,6 +37,29 @@ class CanvasControlTest {
         assertArrayEquals(fingerFrame(2,365,mask=0),packets.last())
     }
 
+    @Test fun penMotionDoesNotRepeatStationaryFingersOrDropARelease() {
+        val sent = mutableListOf<ByteArray>()
+        val contacts = CanvasFingers { sent.add(it) }
+        val a = Finger(8,.22f,.34f)
+        val b = Finger(1,.41f,.76f)
+        fun input(down: Boolean, vararg points: Finger) =
+            contacts.update(points.toList(),down,4,TouchMode.Direct)
+        input(true,a)
+        repeat(100) { input(false,a) }
+        input(true,b,a)
+        input(false,a,b)
+        input(false,b)
+        input(false,b.copy(y=.5f))
+        input(false)
+        input(true,a)
+        contacts.finish()
+        assertEquals(listOf(0,1,1,1,2,0,3), sent.map { it[1].toInt() })
+        assertEquals(listOf(1,3,2,2,0,1,0), sent.map { it[20].toInt() })
+        val move = ByteArray(RECORD_SIZE).apply { this[0] = Kind.MOVE.code.toByte() }
+        assertFalse(replaceableMotion(sent[2],move))
+        assertFalse(replaceableMotion(move,sent[2]))
+    }
+
     @Test fun modesAndStaleContacts() {
         val packets = mutableListOf<ByteArray>()
         val fingers = CanvasFingers { packets.add(it) }

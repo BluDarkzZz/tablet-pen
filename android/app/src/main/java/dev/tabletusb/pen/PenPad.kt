@@ -93,6 +93,10 @@ internal class PenPad(context: Context, private val transport: DrawingTransport,
 
     fun cancelPen() {
         fingers.finish()
+        cancelStylus()
+    }
+
+    private fun cancelStylus() {
         link?.send(ByteArray(RECORD_SIZE).apply { this[0] = Kind.CANCEL.code.toByte() })
         contactId = -1
         suppressStroke = true
@@ -116,37 +120,37 @@ internal class PenPad(context: Context, private val transport: DrawingTransport,
 
     private fun handle(e: MotionEvent): Boolean {
         val action = e.actionMasked
+        val index = (0 until e.pointerCount).firstOrNull {
+            e.getToolType(it) == MotionEvent.TOOL_TYPE_STYLUS || e.getToolType(it) == MotionEvent.TOOL_TYPE_ERASER
+        }
         if (action == MotionEvent.ACTION_CANCEL) {
-            cancelPen()
+            // A canceled palm must not end a separate in-progress stroke.
+            if (index == null || e.pointerCount > 1) fingers.finish()
+            if (index != null) cancelStylus()
             return true
         }
         if (!hasWindowFocus()) return true
         if (action !in actions) return false
-        val index = (0 until e.pointerCount).firstOrNull {
-            e.getToolType(it) == MotionEvent.TOOL_TYPE_STYLUS || e.getToolType(it) == MotionEvent.TOOL_TYPE_ERASER
-        }
-        if (index == null) {
+        if (index == null || e.pointerCount > 1) {
             val enabled = when (touchMode) {
                 TouchMode.Direct -> directAvailable
                 TouchMode.Gestures -> profile in 4..5
                 TouchMode.Off -> false
             }
-            if (enabled && !paused && contactId < 0 && viewId != 0) {
+            if (enabled && !paused && viewId != 0) {
                 if (action == MotionEvent.ACTION_DOWN) requestUnbufferedDispatch(e)
                 fingers.handle(e,width,height,viewId,touchMode)
             }
-            return true
         }
-        fingers.finish()
+        if (index == null) return true
         val id = e.getPointerId(index)
         val inContact = id == contactId
         val kind = when (action) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN ->
-                if (index == e.actionIndex) Kind.DOWN else if (inContact) Kind.MOVE else return true
+                if (index == e.actionIndex) Kind.DOWN else return true
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP ->
-                if (index != e.actionIndex) {
-                    if (inContact) Kind.MOVE else return true
-                } else if (Build.VERSION.SDK_INT >= 33 && (e.flags and MotionEvent.FLAG_CANCELED) != 0)
+                if (index != e.actionIndex) return true
+                else if (Build.VERSION.SDK_INT >= 33 && (e.flags and MotionEvent.FLAG_CANCELED) != 0)
                     Kind.CANCEL else Kind.UP
             MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> Kind.HOVER
             MotionEvent.ACTION_HOVER_EXIT -> Kind.LEAVE

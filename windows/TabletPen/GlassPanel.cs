@@ -2,114 +2,23 @@ using System.Drawing.Drawing2D;
 
 namespace TabletPen;
 
-// Rounded inset settings groups leave the page background visible at the corners.
-internal sealed class SettingsGroup : FlowLayoutPanel
+internal static class StudioPaint
 {
-    internal Color Surface;
-    internal bool Featured;
-    public SettingsGroup() {
-        DoubleBuffered = true;
-        ResizeRedraw = true;
-        AutoSize = true;
-        AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        FlowDirection = FlowDirection.TopDown;
-        WrapContents = false;
-        Padding = new(18,12,18,12);
-        Margin = new(0,0,0,14);
+    internal static Color Mix(Color a,Color b,float t)=>Color.FromArgb(
+        (int)(a.R+(b.R-a.R)*t),(int)(a.G+(b.G-a.G)*t),(int)(a.B+(b.B-a.B)*t));
+    internal static void Capsule(Graphics g,Rectangle rect,Color top,Color bottom,Color edge) {
+        if(rect.Width<rect.Height || rect.Height<2)return;
+        using var outline=new GraphicsPath();
+        outline.AddRoundedRectangle(rect,new Size(rect.Height,rect.Height));
+        using var fill=new LinearGradientBrush(rect,top,bottom,90f);
+        g.FillPath(fill,outline);
+        using var rim=new LinearGradientBrush(rect,edge,Color.FromArgb(edge.A/4,edge),78f);
+        using var line=new Pen(rim,1.2f);
+        g.DrawPath(line,outline);
     }
-    protected override void OnPaintBackground(PaintEventArgs e) {
-        if (Width < 8 || Height < 8) return;
-        var g = e.Graphics;
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.Clear(Parent?.BackColor ?? BackColor);
-        var box = new Rectangle(1,1,Width-3,Height-3);
-        using var path = new GraphicsPath();
-        int corner = Math.Min(box.Height,DeviceDpi*32/96);
-        path.AddRoundedRectangle(box,new Size(corner,corner));
-        using var outline = new Pen(Color.FromArgb(23,ForeColor));
-        using var fill = new SolidBrush(Surface);
-        g.FillPath(fill,path);
-        if (Featured && !SystemInformation.HighContrast) {
-            bool light=Surface.GetBrightness()>.5;
-            Color[] palette=light ?
-                [Color.FromArgb(209,241,255),Color.FromArgb(239,247,255),Color.FromArgb(223,222,255)] :
-                [Color.FromArgb(23,69,101),Color.FromArgb(36,48,73),Color.FromArgb(62,55,101)];
-            using var wash = new LinearGradientBrush(box,palette[0],palette[2],12f) {
-                InterpolationColors=new ColorBlend(3) { Colors=palette,Positions=[0,.46f,1] }
-            };
-            g.FillPath(wash,path);
-            var saved=g.Save();
-            g.SetClip(path,CombineMode.Intersect);
-            for(int i=0;i<3;i++) {
-                using var lens=new GraphicsPath();
-                lens.AddBezier(Width*.44f,Height+3, Width*.64f,Height*(.6f+i*.14f),
-                    Width*.79f,Height*(1.14f+i*.08f),Width+4,Height*(.02f+i*.21f));
-                lens.AddLine(Width+4,Height+4,Width*.44f,Height+4);
-                using var reflection=new LinearGradientBrush(box,Color.FromArgb(0,Color.White),
-                    Color.FromArgb(light?63:29,i==1?Color.MediumSlateBlue:Color.SkyBlue),25f);
-                using var rim=new Pen(Color.FromArgb(light?175:38,Color.White),1.25f);
-                g.FillPath(reflection,lens);
-                g.DrawPath(rim,lens);
-            }
-            g.Restore(saved);
-            using var lightEdge = new LinearGradientBrush(box,Color.FromArgb(195,Color.White),Color.FromArgb(8,Color.White),62f);
-            using var edge=new Pen(lightEdge,2f);
-            g.DrawPath(edge,path);
-        }
-        g.DrawPath(outline,path);
-    }
-}
-
-// Original tablet illustration shared by the connection card and the sidebar.
-internal sealed class TabletArt : Control
-{
-    public TabletArt() {
-        SetStyle(ControlStyles.SupportsTransparentBackColor,true);
-        BackColor=Color.Transparent; DoubleBuffered=true; ResizeRedraw=true;
-    }
-    protected override void OnPaint(PaintEventArgs e) {
-        var g=e.Graphics;
-        g.SmoothingMode=SmoothingMode.AntiAlias;
-        float factor=Math.Min(Width/144f,Height/100f);
-        g.TranslateTransform((Width-144*factor)/2,(Height-100*factor)/2);
-        g.ScaleTransform(factor,factor);
-        void Box(Rectangle rect,int corner, Color color) {
-            using var shape=new GraphicsPath();
-            shape.AddRoundedRectangle(rect,new Size(corner,corner));
-            using var b=new SolidBrush(color);
-            g.FillPath(b,shape);
-        }
-        Box(new(7,12,116,81),24,Color.FromArgb(30,20,38,76));
-        Box(new(6,6,118,83),24,Color.FromArgb(132,143,160));
-        Box(new(8,8,114,79),20,Color.FromArgb(17,21,30));
-        var save=g.Save();
-        var screen=new Rectangle(12,12,106,71);
-        using var border=new GraphicsPath();
-        border.AddRoundedRectangle(screen,new Size(14,14));
-        g.SetClip(border);
-        using var sky=new LinearGradientBrush(screen,Color.FromArgb(130,215,255),Color.FromArgb(233,223,255),38f);
-        g.FillRectangle(sky,screen);
-        void Fold(int y, int a, int b, int c, int d, int end,Color from,Color to) {
-            using var shape=new GraphicsPath();
-            shape.AddBezier(10,y,a,b,c,d,120,end);
-            shape.AddLine(120,86,10,86); shape.CloseFigure();
-            using var wave=new LinearGradientBrush(new Rectangle(10,Math.Min(y,end),110,88-Math.Min(y,end)),from,to,87f);
-            g.FillPath(wave,shape);
-            using var edge=new Pen(Color.FromArgb(155,Color.White),.65f);
-            g.DrawPath(edge,shape);
-        }
-        Fold(13,42,99,84,65,10,Color.White,Color.FromArgb(5,68,245));
-        Fold(23,41,101,98,63,19,Color.FromArgb(99,226,255),Color.FromArgb(22,31,182));
-        Fold(36,38,100,103,59,28,Color.White,Color.FromArgb(12,105,251));
-        Fold(75,48,45,88,101,42,Color.FromArgb(231,229,255),Color.FromArgb(106,63,251));
-        Fold(86,45,51,86,99,59,Color.FromArgb(216,208,255),Color.FromArgb(75,74,235));
-        g.Restore(save);
-        g.TranslateTransform(103,51);g.RotateTransform(37);g.TranslateTransform(-103,-51);
-        Box(new(100,5,10,76),8,Color.FromArgb(56,26,47,89));
-        Box(new(99,3,8,76),8,Color.FromArgb(148,165,189));
-        Box(new(99,3,7,74),7,Color.White);
-        g.FillPolygon(Brushes.White,new Point[]{new(99,75),new(103,87),new(107,75)});
-        g.FillEllipse(Brushes.SlateGray,102,85,2,3);
+    internal static void Glyph(Graphics g,string glyph,Rectangle rect,Color ink,float size) {
+        using var symbol=new Font("Segoe Fluent Icons",size);
+        TextRenderer.DrawText(g,glyph,symbol,rect,ink,TextFormatFlags.NoPadding|TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
     }
 }
 
@@ -120,101 +29,139 @@ internal sealed class PressureMeter : Control
     internal int Value {
         set { if (this.value!=value) { this.value=value; Invalidate(); } }
     }
-    public PressureMeter() { DoubleBuffered=true; ResizeRedraw=true; }
+    public PressureMeter() {
+        SetStyle(ControlStyles.SupportsTransparentBackColor,true);
+        BackColor=Color.Transparent;DoubleBuffered=true; ResizeRedraw=true;
+    }
     protected override void OnPaint(PaintEventArgs e) {
         if (Height<2 || Width<Height) return;
         var g=e.Graphics;
         g.SmoothingMode=SmoothingMode.AntiAlias;
         using var bar=new GraphicsPath();
         bar.AddRoundedRectangle(new(0,0,Width-1,Height-1),new Size(Height-1,Height-1));
-        using var track=new SolidBrush(Color.FromArgb(30,ForeColor));
+        using var track=new SolidBrush(Color.FromArgb(40,ForeColor));
         g.FillPath(track,bar);
         g.SetClip(bar);
-        using var fill=new LinearGradientBrush(ClientRectangle,Color.DodgerBlue,Color.MediumSlateBlue,0f);
+        using var fill=new LinearGradientBrush(ClientRectangle,ForeColor.GetBrightness()<.5?Color.RoyalBlue:Color.Aqua,Color.FromArgb(164,87,255),0f);
         g.FillRectangle(fill,0,0,Width*value/1024,Height);
     }
 }
+
+internal sealed class SegmentedTrack : FlowLayoutPanel
+{
+    internal SegmentedTrack(Button[] choices) {
+        DoubleBuffered=true; BackColor=Color.Transparent; AutoSize=true; AutoSizeMode=AutoSizeMode.GrowAndShrink;
+        WrapContents=false; Padding=new Padding(3); Margin=new(0,3,0,6);
+        foreach(StudioButton button in choices) {
+            button.AutoSize=false;button.Segment=true;button.Size=new(116,34);button.Margin=Padding.Empty;
+            Controls.Add(button);
+        }
+    }
+    protected override void OnPaintBackground(PaintEventArgs e) {
+        base.OnPaintBackground(e);
+        if(SystemInformation.HighContrast)return;
+        e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
+        int shade=ForeColor.GetBrightness()<.5f?26:74;
+        StudioPaint.Capsule(e.Graphics,new Rectangle(1,1,Width-3,Height-3),
+            Color.FromArgb(shade,1,12,46),Color.FromArgb(shade-10,1,14,48),Color.FromArgb(47,Color.White));
+    }
+}
+
 internal sealed class StudioButton : Button
 {
-    internal string? Glyph;
-    internal Color GlyphColor;
-    internal bool Primary;
-    internal bool Selected;
-    private bool pressed;
-    protected override void OnMouseDown(MouseEventArgs e) { pressed=true; base.OnMouseDown(e); Invalidate(); }
-    protected override void OnMouseUp(MouseEventArgs e) { pressed=false; base.OnMouseUp(e); Invalidate(); }
-    protected override void OnMouseCaptureChanged(EventArgs e) { pressed=false; base.OnMouseCaptureChanged(e); Invalidate(); }
+    internal string? Glyph=null;
+    internal bool Primary, Selected=false, Segment=false;
+    private bool down,hover;
+    private float press,heat;
+    private System.Windows.Forms.Timer? transition;
+    public StudioButton() {
+        SetStyle(ControlStyles.SupportsTransparentBackColor,true);
+        DoubleBuffered=true; BackColor=Color.Transparent; UseVisualStyleBackColor=false;
+        Cursor=Cursors.Hand;
+    }
+    private void Animate() {
+        if(SystemInformation.HighContrast || !SystemInformation.IsMenuAnimationEnabled) {
+            press=down?1:0;heat=hover?1:0;Invalidate();return;
+        }
+        if(transition==null) {
+            transition=new System.Windows.Forms.Timer{Interval=15};
+            transition.Tick+=(_,_)=>{
+                float p=down?1:0,h=hover?1:0;
+                press+=(p-press)*.54f; heat+=(h-heat)*.38f;
+                if(Math.Abs(press-p)+Math.Abs(heat-h)<.04f) {
+                    transition.Stop();press=p;heat=h;
+                }
+                Invalidate();
+            };
+        }
+        transition.Start();
+    }
+    protected override void Dispose(bool disposing) { if(disposing)transition?.Dispose(); base.Dispose(disposing); }
+    protected override void OnMouseEnter(EventArgs e) { hover=true;Animate();base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { hover=false;Animate();base.OnMouseLeave(e); }
+    protected override void OnMouseDown(MouseEventArgs e) { down=true;Animate();base.OnMouseDown(e); }
+    protected override void OnMouseUp(MouseEventArgs e) { down=false;Animate();base.OnMouseUp(e); }
+    protected override void OnMouseCaptureChanged(EventArgs e) { down=false;Animate();base.OnMouseCaptureChanged(e); }
 
-    protected override void OnPaint(PaintEventArgs e)
-    {
+    protected override void OnPaint(PaintEventArgs e) {
         if (SystemInformation.HighContrast || Width < 8 || Height < 8) { base.OnPaint(e); return; }
         var g=e.Graphics;
-        g.Clear(Parent?.BackColor ?? SystemColors.Control);
         g.SmoothingMode=SmoothingMode.AntiAlias;
-        var box=new Rectangle(1,1,Width-3,Height-3);
         float scale=DeviceDpi/96f;
-        using var shape=new GraphicsPath();
-        int radius=Math.Min(box.Height,(int)((Glyph==null?34:24)*scale));
-        shape.AddRoundedRectangle(box,new Size(radius,radius));
-        bool hover=Enabled && ClientRectangle.Contains(PointToClient(MousePosition));
+        int inset=(int)Math.Round(press*2*scale);
+        var box=new Rectangle(1+inset,1+inset,Width-3-inset*2,Height-3-inset*2);
+        bool light=ForeColor.GetBrightness()<.5;
         bool primary=Primary && Enabled;
-        Color surface=primary || Selected ? Color.FromArgb(0,105,230) : BackColor;
-        if (Glyph==null || Selected || hover || pressed) {
-            if (pressed) surface=ControlPaint.Dark(surface,.08f);
-            else if (hover) surface=ControlPaint.Light(surface,.12f);
-            bool blue=primary || Selected;
-            var bright=ControlPaint.Light(surface,blue?.20f:.10f);
-            using var fill=new LinearGradientBrush(box,bright,surface,90f);
-            g.FillPath(fill,shape);
-            using var sheen=new LinearGradientBrush(box,Color.FromArgb(blue?100:55,Color.White),
-                Color.FromArgb(28,Color.Black),90f);
-            using var lip=new Pen(sheen,1f);
-            g.DrawPath(lip,shape);
+        Color ink=ForeColor;
+        var edge=Color.FromArgb(light?190:72,Color.White);
+        int warmth=(int)(heat*24);
+        if(primary) {
+            StudioPaint.Capsule(g,box,Color.FromArgb(24+warmth,137+warmth,255),Color.FromArgb(4,92,238),Color.FromArgb(187,199,246,255));
+            ink=Color.White;
+        } else if(Selected) {
+            if(light || Segment) {
+                StudioPaint.Capsule(g,box,Color.White,Color.FromArgb(233,241,255),Color.White);
+                ink=Color.FromArgb(9,42,92);
+            } else StudioPaint.Capsule(g,box,Color.FromArgb(82+warmth,Color.White),Color.FromArgb(39,185,211,255),Color.FromArgb(146,Color.White));
+        } else if(Glyph==null && !Segment) {
+            int alpha=Enabled?(light?178:44)+warmth:(light?97:18);
+            StudioPaint.Capsule(g,box,Color.FromArgb(alpha,Color.White),Color.FromArgb(alpha*2/3,Color.White),edge);
+        } else if(heat>0) {
+            int alpha=(int)(heat*(light?97:30));
+            StudioPaint.Capsule(g,box,Color.FromArgb(alpha,Color.White),Color.FromArgb(alpha,Color.White),Color.Transparent);
         }
-        bool focus=Focused && ShowFocusCues;
-        if (focus) {
-            using var stroke=new Pen(ForeColor,2);
-            g.DrawPath(stroke,shape);
+        if(Focused && ShowFocusCues) {
+            using var focus=new Pen(light?Color.RoyalBlue:Color.Aqua,1.5f*scale);
+            g.DrawRoundedRectangle(focus,box,new Size(box.Height,box.Height));
         }
-        var text=Rectangle.Inflate(box,-5,0);
-        if (Glyph!=null) {
-            int side=(int)(25*scale);
-            var tile=new Rectangle((int)(10*scale),(Height-side)/2,side,side);
-            using var iconBackground=new LinearGradientBrush(tile,
-                Selected ? Color.FromArgb(86,Color.White) : ControlPaint.Light(GlyphColor,.25f),
-                Selected ? Color.FromArgb(26,Color.White) : GlyphColor,90f);
-            using var tileShape=new GraphicsPath();
-            tileShape.AddRoundedRectangle(tile,new Size(side/2,side/2));
-            g.FillPath(iconBackground,tileShape);
-            using var font=new Font("Segoe Fluent Icons",10.5f);
-            TextRenderer.DrawText(g,Glyph,font,tile,Color.White,TextFormatFlags.NoPadding|TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
-            text.X=tile.Right+(int)(10*scale);
-            text.Width=box.Right-text.X-3;
+        if(!Enabled)ink=light?Color.FromArgb(95,108,135):Color.FromArgb(166,181,210);
+        Rectangle text=box;
+        if(Glyph!=null) {
+            int side=(int)(26*scale);
+            var tile=new Rectangle(box.Left+(int)(13*scale),box.Top+(box.Height-side)/2,side,side);
+            StudioPaint.Glyph(g,Glyph,tile,Selected&&light?Color.RoyalBlue:ink,14f);
+            text.X=tile.Right+(int)(9*scale);text.Width=box.Right-text.X-2;
         }
-        Color ink=primary || Selected ? Color.White : Enabled ? ForeColor : SystemColors.GrayText;
-        TextRenderer.DrawText(g,Text,Font,text,ink,TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine|
-            (Glyph!=null ? TextFormatFlags.Left : TextFormatFlags.HorizontalCenter));
+        TextRenderer.DrawText(g,Text,Font,text,ink,TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|
+            TextFormatFlags.SingleLine|TextFormatFlags.NoPadding|(Glyph!=null?TextFormatFlags.Left:TextFormatFlags.HorizontalCenter));
     }
 }
 
 internal sealed class StudioSwitch : CheckBox
 {
-    public StudioSwitch() { AutoSize=false; Cursor=Cursors.Hand; Margin=Padding.Empty; Height=45; }
-    public override Size GetPreferredSize(Size proposedSize) {
-        var size=base.GetPreferredSize(proposedSize);
-        return new(size.Width+DeviceDpi*32/96,Math.Max(size.Height,DeviceDpi*24/96));
-    }
+    public StudioSwitch() { AutoSize=false; Cursor=Cursors.Hand; Margin=Padding.Empty; Height=44; DoubleBuffered=true; BackColor=Color.Transparent; }
     protected override void OnPaint(PaintEventArgs e) {
         if(SystemInformation.HighContrast){base.OnPaint(e);return;}
-        int h=DeviceDpi*20/96;
+        int h=DeviceDpi*25/96;
         var g=e.Graphics;
         g.SmoothingMode=SmoothingMode.AntiAlias;
         var track=new Rectangle(Width-h*18/10-2,(Height-h)/2,h*18/10,h);
-        using var path=new GraphicsPath();
-        path.AddRoundedRectangle(track,new Size(h,h));
-        using var fill=new SolidBrush(Checked ? Color.FromArgb(32,185,100) : Color.FromArgb(120,133,155));
-        g.FillPath(fill,path);
-        g.FillEllipse(Brushes.White,Checked ? track.Right-h+2 : track.Left+2,track.Top+2,h-4,h-4);
+        var color=Checked ? Color.FromArgb(27,197,108) : Color.FromArgb(120,132,157);
+        StudioPaint.Capsule(g,track,ControlPaint.Light(color,.18f),color,Color.FromArgb(116,Color.White));
+        int x=Checked?track.Right-h+2:track.Left+2;
+        using var shade=new SolidBrush(Color.FromArgb(53,Color.Black));
+        g.FillEllipse(shade,x-1,track.Top+3,h-2,h-3);
+        g.FillEllipse(Brushes.White,x,track.Top+2,h-4,h-4);
         var bounds=new Rectangle(0,0,track.Left-8,Height);
         TextRenderer.DrawText(g,Text,Font,bounds,Enabled?ForeColor:SystemColors.GrayText,TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine);
         if(Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g,bounds,ForeColor,BackColor);

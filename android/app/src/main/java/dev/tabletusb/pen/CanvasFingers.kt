@@ -6,8 +6,8 @@ import android.view.MotionEvent
 import java.nio.ByteBuffer
 
 internal enum class TouchMode(val label: String, val detail: String) {
-    Direct("Touch", "Tap, drag and scroll across Windows. Use two fingers to zoom."),
-    Gestures("Gestures", "Use two fingers in Clip Studio Paint or Krita. Ignore single touches."),
+    Direct("Touch", "Use fingers and pen together. Tap, drag, scroll or pinch to zoom."),
+    Gestures("Gestures", "Use two fingers alongside the pen in Clip Studio Paint or Krita. Ignore single touches."),
     Off("Pen only", "Ignore fingers on the mirror. The tablet controls still work.");
 
     companion object {
@@ -31,31 +31,45 @@ internal class CanvasFingers(private val send: (ByteArray) -> Boolean) {
     private var second = -1
     private var view = 0
     private var direct = false
+    private var lastA: Finger? = null
+    private var lastB: Finger? = null
     private val active get() = first >= 0 || second >= 0
 
     fun finish(cancel: Boolean = true) {
         if (active) send(fingerFrame(if (cancel) 3 else 2, view, mask = if (direct) 0 else null))
         first = -1
         second = -1
+        lastA = null
+        lastB = null
     }
 
     fun handle(e: MotionEvent, width: Int, height: Int, viewId: Int, mode: TouchMode) {
-        if (width < 2 || height < 2 || viewId == 0 || e.pointerCount !in 1..2 ||
-            (Build.VERSION.SDK_INT >= 33 && (e.flags and MotionEvent.FLAG_CANCELED) != 0)) return finish()
-        val fingerDown = e.actionMasked == MotionEvent.ACTION_DOWN || e.actionMasked == MotionEvent.ACTION_POINTER_DOWN
-        val lifted = when (e.actionMasked) {
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> e.actionIndex
-            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_MOVE -> -1
-            else -> return finish()
+        // Android may deliver the stylus in a separate stream or in the same
+        // packet as both fingers. Only finger transitions change touch slots.
+        val action = e.actionMasked
+        if (action == MotionEvent.ACTION_CANCEL) {
+            if ((0 until e.pointerCount).any { e.getToolType(it) == MotionEvent.TOOL_TYPE_FINGER }) finish()
+            return
         }
+        val fingerDown = action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN
+        val fingerUp = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP
+        if (fingerDown || fingerUp) {
+            if (e.getToolType(e.actionIndex) != MotionEvent.TOOL_TYPE_FINGER) return
+            if (Build.VERSION.SDK_INT >= 33 && (e.flags and MotionEvent.FLAG_CANCELED) != 0) return finish()
+        } else if (action != MotionEvent.ACTION_MOVE || !active) return
+        if (width < 2 || height < 2 || viewId == 0) return finish()
+        val lifted = if (fingerUp) e.actionIndex else -1
         val points = ArrayList<Finger>(2)
         for (i in 0 until e.pointerCount) {
-            if (e.getToolType(i) != MotionEvent.TOOL_TYPE_FINGER) return finish()
+            if (e.getToolType(i) != MotionEvent.TOOL_TYPE_FINGER) continue
+            if (i == lifted) continue
+            if (points.size == 2) return finish()
             val x = e.getX(i)
             val y = e.getY(i)
             if (!(x >= 0 && x < width && y >= 0 && y < height)) return finish()
-            if (i != lifted) points.add(Finger(e.getPointerId(i), (x/(width-1)).coerceAtMost(1f), (y/(height-1)).coerceAtMost(1f)))
+            points.add(Finger(e.getPointerId(i), (x/(width-1)).coerceAtMost(1f), (y/(height-1)).coerceAtMost(1f)))
         }
+        if (points.isEmpty() && !fingerUp) return
         update(points, fingerDown, viewId, mode)
     }
 
@@ -81,6 +95,10 @@ internal class CanvasFingers(private val send: (ByteArray) -> Boolean) {
         val b = points.find { it.id == second }
         val mask = (if (a == null) 0 else 1) or (if (b == null) 0 else 2)
         if (mask.countOneBits() != points.size) return finish()
+        // A pen move can repeat both unchanged fingers at the stylus sample rate.
+        if (!start && a == lastA && b == lastB) return
+        lastA = a
+        lastB = b
         if (a == null) first = -1
         if (b == null) second = -1
         if (!send(fingerFrame(if (start) 0 else 1, view, a?.x ?: 0f, a?.y ?: 0f, b?.x ?: 0f, b?.y ?: 0f,

@@ -54,8 +54,8 @@ internal sealed partial class MainWindow
         linkStatus.Text=drawing && !penPaused ? "●  "+(wirelessWorker?"Wi-Fi connected":"USB connected")
             : penPaused || settings.Paused ? "●  Paused" : "○  Waiting";
         touchState.Text=live?.Touch switch {
-            "Touch"=>"Tap, drag and scroll anywhere on the mirrored desktop.",
-            "Gestures"=>"Use two fingers in Clip Studio Paint or Krita. Single touches are ignored.",
+            "Touch"=>"Use fingers and pen together. Tap, drag, scroll or pinch to zoom.",
+            "Gestures"=>"Use two fingers alongside the pen in Clip Studio Paint or Krita. Single touches are ignored.",
             "Pen only"=>"Fingers only operate the tablet controls. The pen still draws.",
             _=>"Connect an updated tablet to change touch controls."
         };
@@ -64,10 +64,10 @@ internal sealed partial class MainWindow
         forgetPair.Visible=settings.Wifi.Length>0;
         device.Text=live==null?(wirelessWorker?"Open Tablet Pen on the paired tablet.":settings.Paused?"Resume to reconnect your tablet.":"Connect and unlock your tablet to begin."):$"{live.Model}   ·   {live.Width} × {live.Height}   ·   {live.Codec}   ·   {live.Bitrate/1e6:F1} Mb/s target";
         var fields=live?.Choice.Split(',');
-        metric.Text=fields?.Length==11?$"{fields[1]}   ·   {fields[2]} FPS target   ·   {(live!.Metric.Length>0?live.Metric:"Measuring decoder")}":"";
+        metric.Text=fields?.Length==11?$"{fields[1]}  ·  {fields[2]} FPS target{Environment.NewLine}{(live!.Metric.Length>0?live.Metric:"Measuring decoder")}":"";
         metric.Visible=metric.Text.Length>0;
         var path=wirelessWorker?"Wi-Fi":"USB";
-        transportLabel.Text=$"Pen   {(penPaused?"Paused":penOnline?path:"Waiting")}       Mirror   {(live?.Ready==true?path:"Waiting")}       Wi-Fi   {(settings.Wifi.Length>0?"Paired":"Unpaired")}";
+        transports.UpdateLinks(penPaused?"Paused":penOnline?path:"Waiting",live?.Ready==true?path:"Waiting",settings.Wifi.Length>0?"Paired":"Unpaired");
         connectionDetail.Text=diagnostic.Length>0 && !drawing && (diagnostic.Contains("failed",StringComparison.OrdinalIgnoreCase)
             || diagnostic.Contains("error",StringComparison.OrdinalIgnoreCase) || diagnostic.Contains("approve",StringComparison.OrdinalIgnoreCase)) ? diagnostic :
             mode==ConnectionMode.Usb ? "Stay on the cable. If USB drops, wait for it to reconnect." :

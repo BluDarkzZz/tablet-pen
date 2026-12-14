@@ -3,36 +3,56 @@ package dev.tabletusb.pen
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
+import android.content.res.ColorStateList
+import android.graphics.*
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.graphics.drawable.StateListDrawable
+import android.text.SpannableString
+import android.text.style.ForegroundColorSpan
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
-import android.view.ViewGroup
+import android.widget.Button
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.SeekBar
-import android.widget.TextView
-import kotlin.math.min
 import kotlin.math.roundToInt
+
+private fun Context.segmented(buttons: List<Button>) = LinearLayout(this).apply {
+    val inset = dp(3)
+    setPadding(inset, inset, inset, inset)
+    background = editorWell(28)
+    for (button in buttons) {
+        val lens = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(0xb843aaff.toInt(), 0x9c2569ea.toInt(), 0xb14378ef.toInt())).apply {
+            cornerRadius = dp(24).toFloat()
+            setStroke(dp(1), 0x80cef3ff.toInt())
+        }
+        val fill = StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_selected), lens)
+            addState(intArrayOf(android.R.attr.state_focused), editorWell(24))
+        }
+        button.background = RippleDrawable(ColorStateList.valueOf(0x50ffffff), fill, null)
+        button.setTextColor(ink)
+        button.setPadding(dp(4), 0, dp(4), 0)
+        addView(button, LinearLayout.LayoutParams(0, -2, 1f))
+    }
+}
 
 internal fun showPressureEditor(activity: Activity, initial: PressureCurve, apply: (PressureCurve) -> Unit): AlertDialog {
     var draft = initial
     var point = 2
-    val content = LinearLayout(activity).apply {
-        orientation = LinearLayout.VERTICAL
-        setPadding(activity.dp(20), activity.dp(6), activity.dp(20), 0)
-    }
-    fun label(text: String) = TextView(activity).apply { this.text = text; textSize = 15f }
-    val presets = LinearLayout(activity)
+    val sheet = EditorSheet(activity)
     val graph = CurveGraph(activity)
-    val selected = label("")
-    val slider = SeekBar(activity).apply { max = 100 }
-    val output = label("Draw here with the pen to test pressure")
+    val selected = activity.editorText("", 15f, ink)
+    val slider = activity.editorSlider().apply { max = 100 }
+    val hint = "Draw here with the pen to test pressure"
+    val output = activity.editorText(hint, 13f).apply { gravity = Gravity.CENTER }
     val preview = PressurePreview(activity, { draft }) { raw, mapped ->
         output.text = "Pen ${(raw * 100).roundToInt()}%   →   Output ${(mapped * 100).roundToInt()}%"
     }
+    val profiles = listOf("Soft" to PressureCurve.soft, "Linear" to PressureCurve.linear, "Firm" to PressureCurve.firm)
+    val presets = profiles.map { (name, _) -> activity.control(name) }
     val selectors = listOf(1, 2, 3).map { index ->
         activity.control("${index * 25}%").apply { contentDescription = "Edit ${index * 25}% pen input" }
     }
@@ -40,31 +60,31 @@ internal fun showPressureEditor(activity: Activity, initial: PressureCurve, appl
         graph.curve = draft
         graph.selected = point
         graph.invalidate()
-        selected.text = "At ${point * 25}% pen input, send ${draft.level(point)}% pressure"
+        val prefix = "At ${point * 25}% pen input, send "
+        val percent = "${draft.level(point)}%"
+        selected.text = SpannableString("$prefix$percent pressure").apply {
+            setSpan(ForegroundColorSpan(accent), prefix.length, prefix.length + percent.length, 0)
+        }
         slider.progress = draft.level(point)
         slider.contentDescription = "Output at ${point * 25}% pen input"
+        presets.forEachIndexed { i, button ->
+            button.isSelected = (1..3).all { profiles[i].second.level(it) == draft.level(it) }
+        }
         selectors.forEachIndexed { i, button -> button.isSelected = i + 1 == point }
     }
     fun change(next: PressureCurve) {
         draft = next
         preview.clear()
-        output.text = "Draw here with the pen to test pressure"
+        output.text = hint
         render()
     }
     graph.adjust = { index, percent ->
         point = index
         change(draft.move(index, percent))
     }
-    fun addEqual(row: LinearLayout, button: View) =
-        row.addView(button, LinearLayout.LayoutParams(0, activity.dp(48), 1f).apply { marginEnd = activity.dp(4) })
-    listOf("Soft" to PressureCurve.soft, "Linear" to PressureCurve.linear, "Firm" to PressureCurve.firm)
-        .forEach { (name, curve) ->
-            addEqual(presets, activity.control(name).apply { setOnClickListener { change(curve) } })
-        }
-    val anchors = LinearLayout(activity)
+    presets.forEachIndexed { i, button -> button.setOnClickListener { change(profiles[i].second) } }
     selectors.forEachIndexed { i, button ->
         button.setOnClickListener { point = i + 1; render() }
-        addEqual(anchors, button)
     }
     slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
         override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
@@ -73,21 +93,18 @@ internal fun showPressureEditor(activity: Activity, initial: PressureCurve, appl
         override fun onStartTrackingTouch(bar: SeekBar) = Unit
         override fun onStopTrackingTouch(bar: SeekBar) = Unit
     })
-    content.addView(presets)
-    content.addView(graph, -1, activity.dp(146))
-    content.addView(anchors)
-    content.addView(selected)
-    content.addView(slider, -1, activity.dp(44))
-    content.addView(output)
-    content.addView(preview, -1, activity.dp(74))
+    sheet.preview.section(activity.segmented(presets))
+    sheet.preview.section(graph, 14, if (sheet.wide) 216 else 172)
+    sheet.controls.section(activity.editorText("Pen input"))
+    sheet.controls.section(activity.segmented(selectors), 6)
+    sheet.controls.section(selected, 14)
+    sheet.controls.section(slider, height = 48)
+    sheet.controls.section(preview, 6, 88)
+    sheet.controls.section(output, 6)
     render()
-    val dialog = AlertDialog.Builder(activity).setTitle("Pressure curve")
-        .setView(ScrollView(activity).apply { addView(content) })
-        .setNegativeButton("Cancel", null)
+    val dialog = sheet.dialog("Pressure curve")
         .setPositiveButton("Apply") { _, _ -> apply(draft) }.show()
-    dialog.styleSheet()
-    dialog.window?.setLayout(min(activity.resources.displayMetrics.widthPixels - activity.dp(12), activity.dp(520)),
-        ViewGroup.LayoutParams.WRAP_CONTENT)
+    sheet.style(dialog)
     return dialog
 }
 
@@ -97,32 +114,64 @@ private class CurveGraph(context: Context) : View(context) {
     var adjust: (Int, Int) -> Unit = { _, _ -> }
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG)
     private val density = resources.displayMetrics.density
-    private val left get() = 24 * density
-    private val right get() = width - 16 * density
-    private val top get() = 23 * density
-    private val bottom get() = height - 23 * density
+    private val left get() = 20 * density
+    private val right get() = width - 20 * density
+    private val top get() = 34 * density
+    private val bottom get() = height - 34 * density
     private fun x(i: Int) = left + (right - left) * i / 4
     private fun y(percent: Int) = bottom - (bottom - top) * percent / 100
     private var drag = 0
+    private val path = Path()
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 3f * density
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val guide = DashPathEffect(floatArrayOf(4 * density, 5 * density), 0f)
+
+    init { background = context.editorWell() }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        fill.shader = LinearGradient(0f, top, 0f, bottom, 0x8871dfff.toInt(), 0x126e88ff, Shader.TileMode.CLAMP)
+        stroke.shader = LinearGradient(left, bottom, right, top, 0xff9f92ff.toInt(), 0xff54f4ff.toInt(), Shader.TileMode.CLAMP)
+    }
 
     override fun onDraw(c: Canvas) {
         ink.textSize = 12 * density
-        ink.color = 0xff627188.toInt()
-        c.drawText("Output ↑", left, 15 * density, ink)
+        ink.color = secondaryInk
+        c.drawText("Output ↑", left, 21 * density, ink)
         val axis = "Pen input →"
-        c.drawText(axis, right - ink.measureText(axis), height - 4 * density, ink)
+        c.drawText(axis, right - ink.measureText(axis), height - 12 * density, ink)
         ink.strokeWidth = density
-        ink.color = 0x42627188
+        ink.color = 0x2ec7dcff
         for (i in 0..4) {
             c.drawLine(x(i), top, x(i), bottom, ink)
             c.drawLine(left, y(i * 25), right, y(i * 25), ink)
         }
-        ink.color = accent
-        ink.strokeWidth = 2.5f * density
-        for (i in 1..4) c.drawLine(x(i - 1), y(curve.level(i - 1)), x(i), y(curve.level(i)), ink)
+        ink.pathEffect = guide
+        ink.color = 0x76e5edff
+        c.drawLine(left, bottom, right, top, ink)
+        ink.pathEffect = null
+        path.rewind()
+        path.moveTo(left, bottom)
+        for (i in 1..4) path.lineTo(x(i), y(curve.level(i)))
+        c.drawPath(path, stroke)
+        path.lineTo(right, bottom)
+        path.close()
+        c.drawPath(path, fill)
         for (i in 1..3) {
-            ink.color = if (i == selected) Color.WHITE else accent
-            c.drawCircle(x(i), y(curve.level(i)), density * if (i == selected) 6 else 4, ink)
+            val x = x(i)
+            val y = y(curve.level(i))
+            if (i == selected) {
+                ink.color = 0x4469c9ff
+                c.drawCircle(x, y, 14 * density, ink)
+            }
+            ink.color = Color.WHITE
+            c.drawCircle(x, y, density * if (i == selected) 8 else 5, ink)
+            ink.color = if (i == selected) 0xff238ff6.toInt() else 0xff395481.toInt()
+            c.drawCircle(x, y, density * if (i == selected) 4 else 3, ink)
         }
     }
 
@@ -151,10 +200,20 @@ private class PressurePreview(context: Context, private val curve: () -> Pressur
     private var previousX = 0f
     private var previousY = 0f
     private var drawing = false
+    private val dots = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x4ec7dcff }
+
+    init {
+        background = context.editorWell()
+        clipToOutline = true
+    }
 
     fun clear() {
         drawing = false
-        bitmap?.eraseColor(0xff20262e.toInt())
+        bitmap?.eraseColor(Color.TRANSPARENT)
+        val gap = context.dp(16)
+        for (y in gap until height step gap) for (x in gap until width step gap) {
+            paper?.drawCircle(x.toFloat(), y.toFloat(), resources.displayMetrics.density, dots)
+        }
         invalidate()
     }
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {

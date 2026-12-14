@@ -7,7 +7,6 @@ internal sealed class PenSession(Mapping mapping, Action<PenInfo> inject)
     private Sample last;
     public PenInfo LastInput { get; private set; }
     public long InjectionCount { get; private set; }
-    internal bool InContact => state == State.Contact;
 
     public void Accept(Sample s)
     {

@@ -151,7 +151,9 @@ internal static class PenServer
                     if (frame[0] != TouchFrame.DirectKind) UpdateFocus(shortcut || (gesture && frame[1] == 0));
                     if (gesture) {
                         var fingers = TouchFrame.Parse(frame, direct);
-                        if (!session.InContact && (pause & 1) == 0 && (fingers.Direct || !string.IsNullOrEmpty(focus)) &&
+                        // Touch and stylus use separate Windows pointer devices. Each
+                        // ends on its own release, or together on session teardown.
+                        if ((pause & 1) == 0 && (fingers.Direct || !string.IsNullOrEmpty(focus)) &&
                             viewport != null && fingers.View == viewport.Id) {
                             try { touch.Accept(fingers, activeMapping); }
                             catch (Win32Exception e) { touch.Dispose(); Console.WriteLine($"Touch reset ({e.NativeErrorCode}): {e.Message}"); }
@@ -171,7 +173,6 @@ internal static class PenServer
                 if (version == 3 && s.ViewId != 0) throw new InvalidDataException("Invalid v3 reserved bytes.");
                 if (s.Kind == Kind.Heartbeat || (pause & 1) != 0) continue;
                 if (version == 4 && s.Kind != Kind.Cancel && (viewport == null || s.ViewId != viewport.Id)) continue;
-                if (s.Kind is Kind.Down or Kind.Cancel) touch.End(true);
                 if (tracing) {
                     receivedHex = Convert.ToHexString(frame);
                     Console.WriteLine("TRACE FRAME " + receivedHex);

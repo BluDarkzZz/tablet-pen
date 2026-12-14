@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.2 — 2026-12-14
+
+- Refresh both apps with matching artwork, glass panels, animated controls and a new pen icon. Android keeps the mirrored video out of the glass rendering path.
+- See the pressure response on Windows and edit it on the tablet. The pressure and mirror editors adapt to wide and compact layouts. Pen Inspector now highlights peak pressure and when it was reached.
+- Keep pen and finger contacts independent in Touch and Gestures modes. Pen only still disables fingers on the mirror. Update both apps. Windows, tablet palm rejection and drawing app settings can limit simultaneous input.
+
 ## 0.2.1 — 2026-12-13
 
 - Add direct Windows touch, two-finger drawing gestures and a pen-only mode. Choose a mode on the tablet or PC. Process finger input without waiting for the next Android frame and combine redundant queued moves.

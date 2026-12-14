@@ -78,6 +78,8 @@ try {
         Copy-Item -LiteralPath 'LICENSE','COPYRIGHT','README.md','SECURITY.md','PROTOCOL.md','CHANGELOG.md','DEPENDENCIES.md','THIRD_PARTY_NOTICES.md','Setup-VideoTools.ps1' -Destination $windowsFolder
         $guides = New-Item -ItemType Directory -Force (Join-Path $windowsFolder 'docs')
         Copy-Item -LiteralPath 'docs\DRAWING-GUIDE.md' -Destination $guides.FullName
+        $images = New-Item -ItemType Directory -Force (Join-Path $guides.FullName 'images')
+        Copy-Item -LiteralPath 'docs\images\tablet-tools.png','docs\images\windows-pen.png' -Destination $images.FullName
         Copy-Item -LiteralPath 'notices\android-build-components.md','notices\gradle-LICENSE.txt','notices\gradle-NOTICE.txt' -Destination $windowsNotices.FullName
         $review = New-Item -ItemType Directory -Path (Join-Path $PSScriptRoot "dist\review\$version-$runId") -Force
         $standalone = Join-Path $review.FullName "TabletPen-$version-review.apk"

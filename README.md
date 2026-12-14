@@ -2,22 +2,28 @@
 
 Tablet Pen turns an Android stylus tablet into a pen display for Windows. The tablet mirrors one selected monitor and sends pressure, hover and tilt to the PC as Windows Ink input. Use a USB data cable for automatic reconnect, or pair over USB to draw over encrypted Wi-Fi.
 
-**Version 0.2.1 is an experimental preview.** USB trusts processes with access to its loopback endpoints. Use a trusted tablet and PC. WinTab-only apps cannot receive this Windows Ink pen. Displayed FPS depends on the GPU, decoder, content and panel. [Security and trust boundaries](SECURITY.md)
+**Version 0.2.2 is an experimental preview.** USB trusts processes with access to its loopback endpoints. Use a trusted tablet and PC. WinTab-only apps cannot receive this Windows Ink pen. Displayed FPS depends on the GPU, decoder, content and panel. [Security and trust boundaries](SECURITY.md)
 
-[Download Tablet Pen 0.2.1](https://github.com/BluDarkzZz/tablet-pen/releases/tag/v0.2.1) · [Windows x64 ZIP including the APK](https://github.com/BluDarkzZz/tablet-pen/releases/download/v0.2.1/TabletPen-0.2.1-windows-x64-review.zip) · [Android APK](https://github.com/BluDarkzZz/tablet-pen/releases/download/v0.2.1/TabletPen-0.2.1-review.apk)
+[Download Tablet Pen 0.2.2](https://github.com/BluDarkzZz/tablet-pen/releases/tag/v0.2.2) · [Windows x64 ZIP including the APK](https://github.com/BluDarkzZz/tablet-pen/releases/download/v0.2.2/TabletPen-0.2.2-windows-x64-review.zip) · [Android APK](https://github.com/BluDarkzZz/tablet-pen/releases/download/v0.2.2/TabletPen-0.2.2-review.apk)
+
+| Windows pressure editor with sample input | Android tools on the connection screen |
+|---|---|
+| ![Windows pressure editor with the Firm curve](docs/images/windows-pen.png) | ![Tablet connection screen and drawing tools](docs/images/tablet-tools.png) |
 
 ## Features
 
 - Mirror the whole monitor, fill the tablet with a centered crop, or draw into a selected monitor region. Input follows the same rectangle as the video.
 - Select resolution, frame-rate target, quality and codec. Auto prefers hardware HEVC and can fall back to H.264.
 - Adjust the three-point pressure curve, use Clip Studio Paint shortcuts and two-finger gestures, and inspect pressure at each stage of a stroke.
-- Tap the hand on the tablet or open **Touch and keys** on Windows. Select **Touch** for desktop taps and drags, **Gestures** for two fingers in drawing apps, or **Pen only** to ignore all fingers on the mirror. The tablet stores your choice. Update both apps for direct touch.
+- Tap the hand on the tablet or open **Touch and keys** on Windows. Select **Touch** to tap and drag while using the pen, **Gestures** for two fingers alongside the pen in drawing apps, or **Pen only** to ignore fingers on the mirror. The tablet stores your choice. Update both apps for simultaneous input.
 - Switch automatically between USB and paired Wi-Fi. Pen and video use separate mutually authenticated TLS connections on Wi-Fi.
 
 ## Development checks
 
 | Configuration | Observed during development |
 |---|---|
+| 0.2.2 on an Android emulator | 24 mixed pen and finger event tests with a simulated connection, touch preference after restart, wide and compact editor layouts |
+| 0.2.2 on Windows 11 | Overlapping pen and finger input on a test canvas, starting with either tool, with pressure, movement and separate releases |
 | 0.2.1 on an Android emulator and Windows 11 | In-place update from 0.2.0, direct touch, pen-only mode and repeated USB launches across USB tunnels, relayed TLS and return to USB |
 | 0.2.0 on an Android emulator and Windows 11 | In-place update from 0.1.0, shortcut events, two-finger input, pen and video over USB tunnels and relayed TLS, then USB again |
 | Earlier builds on Windows 11 x64 and a physical Android stylus tablet with a 2800 × 1840 display | Monitor mirroring, pen mapping and USB reconnect |

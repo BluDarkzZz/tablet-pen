@@ -15,6 +15,8 @@
     <Compile Include="../../windows/TabletPen/CanvasTouch.cs" Link="CanvasTouch.cs"/>
     <Compile Include="../../windows/TabletPen/InspectorData.cs" Link="InspectorData.cs"/>
     <Compile Include="../../windows/TabletPen/PenInspector.cs" Link="PenInspector.cs"/>
+    <Compile Include="../../windows/TabletPen/StudioGlass.cs" Link="StudioGlass.cs"/>
+    <Compile Include="../../windows/TabletPen/GlassPanel.cs" Link="GlassPanel.cs"/>
     <Compile Include="../../windows/TabletPen/AlignmentTest.cs" Link="AlignmentTest.cs"/>
     <Compile Include="../../windows/TabletPen/PenServer.cs" Link="PenServer.cs"/>
     <Compile Include="../../windows/TabletPen/VideoServer.cs" Link="VideoServer.cs"/>
