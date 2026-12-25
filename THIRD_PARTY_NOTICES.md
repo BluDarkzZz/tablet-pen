@@ -1,6 +1,13 @@
+
 # Third-party notices
 
-Tablet Pen's original code is GPL-3.0-only. The Android APK carries the application license, copyright statement and JetBrains notice in its assets. The Windows ZIP includes the runtime licenses and third-party notices under `notices/`.
+Tablet Pen's original code is licensed under MITNC-1.1.
+Third-party components retain their respective licenses and terms.
+
+The Android APK carries the application license, copyright statement
+and JetBrains notice in its assets. The Windows ZIP includes runtime
+licenses and third-party notices under `notices/`.
+
 
 | Component | Version | Use and terms |
 |---|---|---|
