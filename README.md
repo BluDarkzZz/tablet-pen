@@ -92,6 +92,23 @@ The ordinary release variant is unsigned. Review signing is opt-in.
 
 Authenticate USB pen and video peers while preserving plug-and-play, verify installed-app signers and upgrades, and broaden coverage across tablets and GPU encoders.
 
+
 ## License and credits
 
-Original Tablet Pen code is licensed under **GPL-3.0-only**. Tablet Pen uses Kotlin, .NET, ADB and FFmpeg. Third-party components retain their own terms. Tablet Pen is independent and is not affiliated with Microsoft, Google, Krita, CELSYS or tablet manufacturers. [Copyright](COPYRIGHT) · [License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Changelog](CHANGELOG.md)
+Tablet Pen is licensed under the MIT + No Capture License (MITNC-1.1).
+
+This is a source-available license and is not OSI-approved open-source software.
+
+The license permits use, modification, redistribution and commercial use,
+subject to its exclusions and conditions.
+
+See [LICENSE](LICENSE) for the complete terms.
+
+SPDX-License-Identifier: LicenseRef-MITNC-1.1
+
+Third-party components retain their respective licenses.
+See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+Tablet Pen is independent and is not affiliated with Microsoft,
+Google, Krita, CELSYS or tablet manufacturers.
+ [Copyright](COPYRIGHT) · [License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Changelog](CHANGELOG.md)
