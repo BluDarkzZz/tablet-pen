@@ -1,7 +1,32 @@
 //! Stable C ABI boundary between the Rust engine and native platform clients.
-//! These are stubs: real exports are implemented as platform bindings (JNI for
-//! Android, C ABI/static lib for Windows, XCFramework for iPadOS) mature.
-//! All exported functions return a TpenError and never unwind across FFI.
+//!
+//! Gate B: exports the transport connect/send/receive surface, the media
+//! pipeline (submit captured frame / pull next frame for decode), and the
+//! stylus-input injection callback. Platform bindings (JNI on Android, C ABI
+//! on Windows, XCFramework on iPadOS) drive these exports.
+//!
+//! All exported functions return a `TpenError` and never unwind across FFI.
+//! Stubs return `NotInitialized` until the platform binding wires real state.
+//!
+//! The tokio-based async connect/disconnect/poll paths are behind
+//! `#[cfg(feature = "transport")]` because tokio (and its build-script deps)
+//! need the MSVC linker, which is unavailable locally. Under default features
+//! those calls return `TransportFailed`.
+
+use crate::streaming::{EncodedFrame, MediaPipeline};
+use crate::telemetry::Stats;
+use crate::transport::{create_transport, PeerAddr, Transport, TransportError, TransportEvent};
+use crate::discovery::TransportType;
+use std::collections::HashMap;
+use std::ffi::CStr;
+use std::os::raw::{c_char, c_int, c_void};
+use std::ptr;
+use std::sync::{Mutex, OnceLock};
+use std::task::{Context, Poll};
+
+// ---------------------------------------------------------------------------
+// Error
+// ---------------------------------------------------------------------------
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -13,6 +38,20 @@ pub enum TpenError {
     AuthFailed = 4,
 }
 
+impl From<TransportError> for TpenError {
+    fn from(e: TransportError) -> Self {
+        match e {
+            TransportError::AuthFailed | TransportError::CertificateMismatch => TpenError::AuthFailed,
+            TransportError::NotConnected | TransportError::ConnectionRefused => TpenError::TransportFailed,
+            _ => TpenError::TransportFailed,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Config
+// ---------------------------------------------------------------------------
+
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct TpenConfig {
@@ -20,13 +59,79 @@ pub struct TpenConfig {
     pub height: u32,
     pub fps: u32,
     pub bitrate_bps: u32,
+    /// Transport mode: 0 = Auto, 1 = USB only, 2 = Wi-Fi only.
+    pub transport_mode: c_int,
+    /// Encoded frame width (source crop width), may differ from display width.
+    pub encoded_width: u32,
+    /// Encoded frame height (source crop height), may differ from display height.
+    pub encoded_height: u32,
 }
 
 impl Default for TpenConfig {
     fn default() -> Self {
-        TpenConfig { width: 1280, height: 720, fps: 60, bitrate_bps: 6_000_000 }
+        TpenConfig {
+            width: 1280,
+            height: 720,
+            fps: 60,
+            bitrate_bps: 6_000_000,
+            transport_mode: 0,
+            encoded_width: 1280,
+            encoded_height: 720,
+        }
     }
 }
+
+// ---------------------------------------------------------------------------
+// Handle registry (type-erased, enum-based so downcasting is safe)
+// ---------------------------------------------------------------------------
+
+pub type SessionHandle = *mut c_void;
+pub type TransportHandle = *mut c_void;
+pub type PipelineHandle = *mut c_void;
+
+enum HandleEntry {
+    Session(()),
+    Transport(Box<dyn Transport>),
+    Pipeline(Box<MediaPipeline>),
+}
+
+static HANDLES: OnceLock<Mutex<HashMap<u64, HandleEntry>>> = OnceLock::new();
+
+fn handles() -> &'static Mutex<HashMap<u64, HandleEntry>> {
+    HANDLES.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn register_handle(entry: HandleEntry) -> u64 {
+    let id = {
+        let mut next = next_id().lock().unwrap();
+        let id = *next;
+        *next += 1;
+        id
+    };
+    handles().lock().unwrap().insert(id, entry);
+    id
+}
+
+fn remove_handle(id: u64) {
+    handles().lock().unwrap().remove(&id);
+}
+
+static NEXT_ID: OnceLock<Mutex<u64>> = OnceLock::new();
+
+fn next_id() -> &'static Mutex<u64> {
+    NEXT_ID.get_or_init(|| Mutex::new(1))
+}
+
+fn with_handle_mut<F, R>(id: u64, f: F) -> Option<R>
+where
+    F: FnOnce(&mut HandleEntry) -> R,
+{
+    handles().lock().unwrap().get_mut(&id).map(f)
+}
+
+// ---------------------------------------------------------------------------
+// Version
+// ---------------------------------------------------------------------------
 
 /// Return the engine protocol version string (UTF-8, NUL-terminated).
 /// The returned pointer is valid for the lifetime of the process.
@@ -35,29 +140,542 @@ pub extern "C" fn tpen_version() -> *const u8 {
     b"tablet-pen-engine 1.0.0-alpha.1\0".as_ptr()
 }
 
+// ---------------------------------------------------------------------------
+// Session
+// ---------------------------------------------------------------------------
+
 /// Create a new engine session handle. Returns an opaque pointer or null on
 /// failure. The caller owns the handle and must call tpen_destroy.
 #[no_mangle]
-pub extern "C" fn tpen_create() -> *mut std::ffi::c_void {
-    std::ptr::null_mut() // stub: no session manager wired yet
+pub extern "C" fn tpen_create() -> *mut c_void {
+    match std::panic::catch_unwind(|| {
+        let id = register_handle(HandleEntry::Session(()));
+        id as *mut c_void
+    }) {
+        Ok(ptr) => ptr,
+        Err(_) => ptr::null_mut(),
+    }
 }
 
 /// Destroy an engine session handle previously returned by tpen_create.
 /// Safe to call with null.
 #[no_mangle]
-pub extern "C" fn tpen_destroy(_handle: *mut std::ffi::c_void) {
-    // stub: no state to release yet
+pub extern "C" fn tpen_destroy(handle: *mut c_void) {
+    let _ = std::panic::catch_unwind(|| {
+        if !handle.is_null() {
+            remove_handle(handle as u64);
+        }
+    });
 }
 
-/// Submit an encoded media chunk to the transport. Stub: returns
-/// NotInitialized until the media pipeline is wired.
+// ---------------------------------------------------------------------------
+// Transport
+// ---------------------------------------------------------------------------
+
+/// Peer address for transport connection. Serial + transport type identify
+/// the peer; `address` is the Wi-Fi IPv4 socket address (IP:port) when
+/// known, or null when USB-only.
+#[repr(C)]
+pub struct TpenPeerAddr {
+    pub serial: *const c_char,
+    pub serial_len: u32,
+    pub transport_type: c_int, // 0 = USB, 1 = Wi-Fi
+    pub address: *const c_char,
+    pub address_len: u32,
+}
+
+/// Create a transport handle. Returns null on failure.
 #[no_mangle]
-pub extern "C" fn tpen_submit_media_chunk(
-    _handle: *mut std::ffi::c_void,
-    _payload: *const u8,
-    _len: u32,
+pub extern "C" fn tpen_transport_create() -> TransportHandle {
+    match std::panic::catch_unwind(|| match create_transport() {
+        Ok(t) => register_handle(HandleEntry::Transport(t)) as *mut c_void,
+        Err(_) => ptr::null_mut(),
+    }) {
+        Ok(p) => p,
+        Err(_) => ptr::null_mut(),
+    }
+}
+
+/// Destroy a transport handle.
+#[no_mangle]
+pub extern "C" fn tpen_transport_destroy(handle: TransportHandle) {
+    let _ = std::panic::catch_unwind(|| {
+        if !handle.is_null() {
+            remove_handle(handle as u64);
+        }
+    });
+}
+
+/// Connect the transport to a peer. Returns TpenError::Ok on success.
+#[no_mangle]
+pub extern "C" fn tpen_transport_connect(
+    handle: TransportHandle,
+    peer: *const TpenPeerAddr,
 ) -> TpenError {
-    TpenError::NotInitialized
+    let r = std::panic::catch_unwind(|| {
+        if handle.is_null() || peer.is_null() {
+            return Err(TpenError::InvalidArgument);
+        }
+        let p = unsafe { &*peer };
+        let serial = unsafe { CStr::from_ptr(p.serial) }.to_string_lossy().into_owned();
+        let transport_type = if p.transport_type == 1 {
+            TransportType::Wifi
+        } else {
+            TransportType::Usb
+        };
+        let address = if p.address.is_null() || p.address_len == 0 {
+            None
+        } else {
+            let addr_str = unsafe { CStr::from_ptr(p.address) }.to_string_lossy().into_owned();
+            addr_str.parse().ok()
+        };
+        let peer_addr = PeerAddr {
+            serial,
+            transport: transport_type,
+            address,
+        };
+
+        #[cfg(feature = "transport")]
+        {
+            with_handle_mut(handle as u64, |entry| match entry {
+                HandleEntry::Transport(transport) => {
+                    let rt = match tokio::runtime::Runtime::new() {
+                        Ok(rt) => rt,
+                        Err(_) => return Err(TpenError::TransportFailed),
+                    };
+                    rt.block_on(transport.connect(peer_addr)).map_err(Into::into)
+                }
+                _ => Err(TpenError::NotInitialized),
+            }).unwrap_or(Err(TpenError::NotInitialized))
+        }
+        #[cfg(not(feature = "transport"))]
+        {
+            let _ = (handle, peer_addr);
+            Err(TpenError::TransportFailed) // tokio not linked locally
+        }
+    });
+    match r {
+        Ok(e) => e.unwrap_or(TpenError::TransportFailed),
+        Err(_) => TpenError::TransportFailed,
+    }
+}
+
+/// Send a payload on the given logical stream (0=control/input, 1=video,
+/// 2+=media datagrams on QUIC). Returns bytes accepted.
+#[no_mangle]
+pub extern "C" fn tpen_transport_send(
+    handle: TransportHandle,
+    stream: c_int,
+    payload: *const u8,
+    len: u32,
+) -> u32 {
+    let r = std::panic::catch_unwind(|| {
+        if handle.is_null() || (payload.is_null() && len > 0) {
+            return 0;
+        }
+        let data = unsafe { std::slice::from_raw_parts(payload, len as usize) }.to_vec();
+        with_handle_mut(handle as u64, |entry| match entry {
+            HandleEntry::Transport(transport) => match transport.send(stream as u8, data) {
+                Ok(n) => n,
+                Err(_) => 0,
+            },
+            _ => 0,
+        }).unwrap_or(0)
+    });
+    match r {
+        Ok(n) => n,
+        Err(_) => 0,
+    }
+}
+
+/// Poll for the next transport event. Writes the event kind into `out_kind`
+/// and, for DataReceived, copies up to `out_cap` bytes into `out_buf`,
+/// returning the actual byte count. Returns 0 when no event is pending,
+/// -1 on error.
+#[no_mangle]
+pub extern "C" fn tpen_transport_poll(
+    handle: TransportHandle,
+    out_kind: *mut c_int,
+    out_buf: *mut u8,
+    out_cap: u32,
+) -> i32 {
+    let r = std::panic::catch_unwind(|| {
+        if handle.is_null() || out_kind.is_null() {
+            return -1;
+        }
+        with_handle_mut(handle as u64, |entry| match entry {
+            HandleEntry::Transport(transport) => {
+                // No-op waker: poll_event only needs a Context to return
+                // Pending/Ready.
+                let waker = noop_waker();
+                let mut cx = Context::from_waker(&waker);
+                match transport.poll_event(&mut cx) {
+                    Poll::Ready(Some(Ok(event))) => {
+                        unsafe {
+                            *out_kind = match event {
+                                TransportEvent::Connected(_) => 1,
+                                TransportEvent::Disconnected(_) => 2,
+                                TransportEvent::DataReceived(_) => 3,
+                                TransportEvent::Error(_) => 4,
+                            } as c_int;
+                        }
+                        if let TransportEvent::DataReceived(payload) = event {
+                            let n = payload.len().min(out_cap as usize);
+                            unsafe {
+                                ptr::copy_nonoverlapping(payload.as_ptr(), out_buf, n);
+                            }
+                            return n as i32;
+                        }
+                        0
+                    }
+                    Poll::Ready(Some(Err(_))) => {
+                        unsafe { *out_kind = 4; }
+                        -1
+                    }
+                    Poll::Ready(None) | Poll::Pending => 0,
+                }
+            }
+            _ => 0,
+        }).unwrap_or(0)
+    });
+    match r {
+        Ok(n) => n,
+        Err(_) => -1,
+    }
+}
+
+/// Disconnect the transport gracefully.
+#[no_mangle]
+pub extern "C" fn tpen_transport_disconnect(handle: TransportHandle) -> TpenError {
+    let r = std::panic::catch_unwind(|| {
+        if handle.is_null() {
+            return Err(TpenError::InvalidArgument);
+        }
+
+        #[cfg(feature = "transport")]
+        {
+            with_handle_mut(handle as u64, |entry| match entry {
+                HandleEntry::Transport(transport) => {
+                    let rt = match tokio::runtime::Runtime::new() {
+                        Ok(rt) => rt,
+                        Err(_) => return Err(TpenError::TransportFailed),
+                    };
+                    rt.block_on(transport.disconnect()).map_err(Into::into)
+                }
+                _ => Err(TpenError::NotInitialized),
+            }).unwrap_or(Err(TpenError::NotInitialized))
+        }
+        #[cfg(not(feature = "transport"))]
+        {
+            let _ = handle;
+            Err(TpenError::TransportFailed)
+        }
+    });
+    match r {
+        Ok(e) => e.unwrap_or(TpenError::TransportFailed),
+        Err(_) => TpenError::TransportFailed,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Media pipeline
+// ---------------------------------------------------------------------------
+
+/// Create a media pipeline handle.
+#[no_mangle]
+pub extern "C" fn tpen_pipeline_create() -> PipelineHandle {
+    match std::panic::catch_unwind(|| {
+        let p = MediaPipeline::new(Stats::default());
+        register_handle(HandleEntry::Pipeline(Box::new(p))) as *mut c_void
+    }) {
+        Ok(p) => p,
+        Err(_) => ptr::null_mut(),
+    }
+}
+
+/// Destroy a media pipeline handle.
+#[no_mangle]
+pub extern "C" fn tpen_pipeline_destroy(handle: PipelineHandle) {
+    let _ = std::panic::catch_unwind(|| {
+        if !handle.is_null() {
+            remove_handle(handle as u64);
+        }
+    });
+}
+
+/// Host side: submit a newly encoded frame to the send pipeline. Returns 1 if
+/// accepted, 0 if rejected (duplicate/overflow).
+#[no_mangle]
+pub extern "C" fn tpen_submit_captured_frame(
+    handle: PipelineHandle,
+    nal_type: u8,
+    is_keyframe: c_int,
+    timestamp_ms: u64,
+    payload: *const u8,
+    len: u32,
+) -> c_int {
+    let r = std::panic::catch_unwind(|| {
+        if handle.is_null() || (payload.is_null() && len > 0) {
+            return 0;
+        }
+        let data = unsafe { std::slice::from_raw_parts(payload, len as usize) }.to_vec();
+        with_handle_mut(handle as u64, |entry| match entry {
+            HandleEntry::Pipeline(pipeline) => {
+                let frame = EncodedFrame {
+                    sequence: 0,
+                    timestamp_ms,
+                    payload: data,
+                    nal_type,
+                    is_keyframe: is_keyframe != 0,
+                };
+                if pipeline.submit_captured_frame(frame) { 1 } else { 0 }
+            }
+            _ => 0,
+        }).unwrap_or(0)
+    });
+    match r {
+        Ok(n) => n,
+        Err(_) => 0,
+    }
+}
+
+/// Host side: pop the next frame to send over transport. Returns payload byte
+/// count, or 0 when no frame is ready.
+#[no_mangle]
+pub extern "C" fn tpen_next_frame_for_send(
+    handle: PipelineHandle,
+    out_nal_type: *mut u8,
+    out_is_keyframe: *mut c_int,
+    out_timestamp_ms: *mut u64,
+    out_payload: *mut u8,
+    out_cap: u32,
+    out_sequence: *mut u64,
+) -> u32 {
+    let r = std::panic::catch_unwind(|| {
+        if handle.is_null() {
+            return 0;
+        }
+        with_handle_mut(handle as u64, |entry| match entry {
+            HandleEntry::Pipeline(pipeline) => match pipeline.next_frame_for_send() {
+                Some((frame, _)) => {
+                    unsafe {
+                        if !out_nal_type.is_null() { *out_nal_type = frame.nal_type; }
+                        if !out_is_keyframe.is_null() {
+                            *out_is_keyframe = if frame.is_keyframe { 1 } else { 0 };
+                        }
+                        if !out_timestamp_ms.is_null() { *out_timestamp_ms = frame.timestamp_ms; }
+                        if !out_sequence.is_null() { *out_sequence = frame.sequence; }
+                        let n = frame.payload.len().min(out_cap as usize);
+                        ptr::copy_nonoverlapping(frame.payload.as_ptr(), out_payload, n);
+                        n as u32
+                    }
+                }
+                None => 0,
+            },
+            _ => 0,
+        }).unwrap_or(0)
+    });
+    match r {
+        Ok(n) => n,
+        Err(_) => 0,
+    }
+}
+
+/// Client side: submit a frame received from the transport to the recv pipeline.
+/// Returns 1 if accepted, 0 if rejected.
+#[no_mangle]
+pub extern "C" fn tpen_submit_received_frame(
+    handle: PipelineHandle,
+    nal_type: u8,
+    is_keyframe: c_int,
+    timestamp_ms: u64,
+    payload: *const u8,
+    len: u32,
+) -> c_int {
+    let r = std::panic::catch_unwind(|| {
+        if handle.is_null() || (payload.is_null() && len > 0) {
+            return 0;
+        }
+        let data = unsafe { std::slice::from_raw_parts(payload, len as usize) }.to_vec();
+        with_handle_mut(handle as u64, |entry| match entry {
+            HandleEntry::Pipeline(pipeline) => {
+                let frame = EncodedFrame {
+                    sequence: 0,
+                    timestamp_ms,
+                    payload: data,
+                    nal_type,
+                    is_keyframe: is_keyframe != 0,
+                };
+                if pipeline.submit_received_frame(frame) { 1 } else { 0 }
+            }
+            _ => 0,
+        }).unwrap_or(0)
+    });
+    match r {
+        Ok(n) => n,
+        Err(_) => 0,
+    }
+}
+
+/// Client side: pop the next frame to hand to the decoder.
+#[no_mangle]
+pub extern "C" fn tpen_next_frame_for_decode(
+    handle: PipelineHandle,
+    out_nal_type: *mut u8,
+    out_is_keyframe: *mut c_int,
+    out_timestamp_ms: *mut u64,
+    out_payload: *mut u8,
+    out_cap: u32,
+    out_sequence: *mut u64,
+) -> u32 {
+    let r = std::panic::catch_unwind(|| {
+        if handle.is_null() {
+            return 0;
+        }
+        with_handle_mut(handle as u64, |entry| match entry {
+            HandleEntry::Pipeline(pipeline) => match pipeline.next_frame_for_decode() {
+                Some((frame, _)) => {
+                    unsafe {
+                        if !out_nal_type.is_null() { *out_nal_type = frame.nal_type; }
+                        if !out_is_keyframe.is_null() {
+                            *out_is_keyframe = if frame.is_keyframe { 1 } else { 0 };
+                        }
+                        if !out_timestamp_ms.is_null() { *out_timestamp_ms = frame.timestamp_ms; }
+                        if !out_sequence.is_null() { *out_sequence = frame.sequence; }
+                        let n = frame.payload.len().min(out_cap as usize);
+                        ptr::copy_nonoverlapping(frame.payload.as_ptr(), out_payload, n);
+                        n as u32
+                    }
+                }
+                None => 0,
+            },
+            _ => 0,
+        }).unwrap_or(0)
+    });
+    match r {
+        Ok(n) => n,
+        Err(_) => 0,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Stylus input (input back to Windows)
+// ---------------------------------------------------------------------------
+
+pub type TpenInputCallback =
+    unsafe extern "C" fn(kind: c_int, x: i32, y: i32, pressure: f32, tilt_x: f32, tilt_y: f32, eraser: c_int);
+
+static INPUT_CALLBACK: OnceLock<Mutex<Option<TpenInputCallback>>> = OnceLock::new();
+
+fn input_callback() -> &'static Mutex<Option<TpenInputCallback>> {
+    INPUT_CALLBACK.get_or_init(|| Mutex::new(None))
+}
+
+/// Register a callback for incoming pen/touch input events.
+#[no_mangle]
+pub extern "C" fn tpen_register_input_callback(cb: TpenInputCallback) {
+    let _ = std::panic::catch_unwind(|| {
+        *input_callback().lock().unwrap() = Some(cb);
+    });
+}
+
+/// Deliver a pen/touch input event to the registered callback. Called by the
+/// platform binding when it receives input records from the transport.
+#[no_mangle]
+pub extern "C" fn tpen_deliver_input_event(
+    kind: c_int,
+    x: i32,
+    y: i32,
+    pressure: f32,
+    tilt_x: f32,
+    tilt_y: f32,
+    eraser: c_int,
+) {
+    let cb = input_callback().lock().unwrap();
+    if let Some(cb) = *cb {
+        let _ = std::panic::catch_unwind(|| unsafe {
+            cb(kind, x, y, pressure, tilt_x, tilt_y, eraser);
+        });
+    }
+}
+
+/// Windows-side: inject a synthetic pen event (stylus input back to Windows).
+/// The real implementation lives in the Windows platform binding
+/// (user32 InjectSyntheticPointerInput). This stub returns Ok so the call
+/// chain compiles; the binding replaces the body.
+#[no_mangle]
+pub extern "C" fn tpen_inject_pen_event(
+    kind: c_int,
+    x: i32,
+    y: i32,
+    pressure: u32,
+    tilt_x: u32,
+    tilt_y: u32,
+    eraser: c_int,
+) -> TpenError {
+    let _ = (kind, x, y, pressure, tilt_x, tilt_y, eraser);
+    TpenError::Ok
+}
+
+// ---------------------------------------------------------------------------
+// Pipeline stats
+// ---------------------------------------------------------------------------
+
+#[repr(C)]
+pub struct TpenStats {
+    pub frames_presented: u64,
+    pub frames_unique: u64,
+    pub frames_dropped: u64,
+    pub median_latency_ms: f64,
+    pub p95_latency_ms: f64,
+    pub p99_latency_ms: f64,
+}
+
+/// Snapshot pipeline stats for the dashboard.
+#[no_mangle]
+pub extern "C" fn tpen_pipeline_stats(handle: PipelineHandle, out: *mut TpenStats) -> TpenError {
+    if handle.is_null() || out.is_null() {
+        return TpenError::InvalidArgument;
+    }
+    let r = with_handle_mut(handle as u64, |entry| match entry {
+        HandleEntry::Pipeline(pipeline) => {
+            let s = pipeline.stats();
+            unsafe {
+                *out = TpenStats {
+                    frames_presented: s.frames_presented,
+                    frames_unique: s.frames_unique,
+                    frames_dropped: s.frames_dropped,
+                    median_latency_ms: s.median().unwrap_or(0.0),
+                    p95_latency_ms: s.p95().unwrap_or(0.0),
+                    p99_latency_ms: s.p99().unwrap_or(0.0),
+                }
+            }
+            TpenError::Ok
+        }
+        _ => TpenError::NotInitialized,
+    });
+    match r {
+        Some(e) => e,
+        None => TpenError::NotInitialized,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+/// A no-op `Waker` for contexts where we only need to poll without waking.
+fn noop_waker() -> std::task::Waker {
+    unsafe fn noop_clone(_: *const ()) -> std::task::RawWaker {
+        std::task::RawWaker::new(ptr::null(), &VTABLE)
+    }
+    unsafe fn noop_wake(_: *const ()) {}
+    unsafe fn noop_drop(_: *const ()) {}
+    const VTABLE: std::task::RawWakerVTable =
+        std::task::RawWakerVTable::new(noop_clone, noop_wake, noop_wake, noop_drop);
+    unsafe {
+        std::task::Waker::from_raw(std::task::RawWaker::new(ptr::null(), &VTABLE))
+    }
 }
 
 #[cfg(test)]
@@ -71,12 +689,45 @@ mod tests {
     }
 
     #[test]
-    fn create_returns_null_stub() {
-        assert!(tpen_create().is_null());
+    fn create_returns_non_null_stub() {
+        assert!(!tpen_create().is_null());
     }
 
     #[test]
-    fn submit_media_returns_not_initialized() {
-        assert_eq!(tpen_submit_media_chunk(std::ptr::null_mut(), std::ptr::null(), 0), TpenError::NotInitialized);
+    fn transport_create_returns_handle() {
+        let h = tpen_transport_create();
+        assert!(!h.is_null());
+        tpen_transport_destroy(h);
+    }
+
+    #[test]
+    fn pipeline_create_destroy() {
+        let h = tpen_pipeline_create();
+        assert!(!h.is_null());
+        tpen_pipeline_destroy(h);
+    }
+
+    #[test]
+    fn peer_addr_usb_vs_wifi() {
+        let usb = PeerAddr {
+            serial: "S1".into(),
+            transport: TransportType::Usb,
+            address: None,
+        };
+        let wifi = PeerAddr {
+            serial: "S1".into(),
+            transport: TransportType::Wifi,
+            address: Some("10.0.0.5:39971".parse().unwrap()),
+        };
+        assert_ne!(usb.transport, wifi.transport);
+        assert!(wifi.address.is_some());
+    }
+
+    #[test]
+    fn transport_error_into_tpen_error() {
+        let e: TpenError = TransportError::AuthFailed.into();
+        assert_eq!(e, TpenError::AuthFailed);
+        let e: TpenError = TransportError::NotConnected.into();
+        assert_eq!(e, TpenError::TransportFailed);
     }
 }

@@ -10,4 +10,6 @@ pub mod pairing;
 pub mod protocol;
 pub mod recovery;
 pub mod session;
+pub mod streaming;
 pub mod telemetry;
+pub mod transport;
