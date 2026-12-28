@@ -1,0 +1,13 @@
+[package]
+name = "tablet-pen-engine"
+version = "1.0.0-alpha.1"
+edition = "2021"
+license = "GPL-3.0-only"
+
+[dependencies]
+
+[dev-dependencies]
+
+[lib]
+name = "tablet_pen_engine"
+path = "src/lib.rs"

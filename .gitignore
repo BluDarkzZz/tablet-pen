@@ -4,6 +4,8 @@
 bin/
 obj/
 build/
+# Rust build output
+/target/
 .gradle/
 .kotlin/
 .idea/

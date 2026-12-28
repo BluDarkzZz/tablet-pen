@@ -1,0 +1,13 @@
+//! Tablet Pen shared engine: protocol, input, coordinates, config, telemetry.
+//! Single-crate Rust core; native hosts bind via stable FFI later.
+pub mod adaptive;
+pub mod config;
+pub mod coords;
+pub mod discovery;
+pub mod ffi;
+pub mod input;
+pub mod pairing;
+pub mod protocol;
+pub mod recovery;
+pub mod session;
+pub mod telemetry;
