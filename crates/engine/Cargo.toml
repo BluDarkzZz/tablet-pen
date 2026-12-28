@@ -6,6 +6,24 @@ license = "GPL-3.0-only"
 
 [dependencies]
 
+# Transport crate set (GPL-3.0-compatible: MIT / MIT-or-Apache-2.0).
+# All optional and gated behind the `transport` feature because these crates
+# carry build scripts that require the MSVC linker / Windows SDK, which is not
+# available on the local dev machine. CI validates them on windows-latest via
+# `cargo check --features transport`.
+tokio = { version = "1.55", features = ["full"], optional = true }
+rustls = { version = "0.23", optional = true }
+quinn = { version = "0.11", optional = true }
+bytes = { version = "1.12", optional = true }
+tracing = { version = "0.1", optional = true }
+
+[features]
+# Default: pure-std only (verifiable locally without the MSVC linker).
+default = []
+# Enable the full transport crate set (tokio, rustls, quinn, bytes, tracing).
+# Listing an optional dependency name here enables that dependency.
+transport = ["tokio", "rustls", "quinn", "bytes", "tracing"]
+
 [dev-dependencies]
 
 [lib]

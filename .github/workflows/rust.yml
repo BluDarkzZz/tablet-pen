@@ -1,0 +1,84 @@
+name: Rust (Gate A)
+
+on:
+  push:
+    branches: [feature/tablet-pen-rebirth]
+  pull_request:
+    branches: [feature/tablet-pen-rebirth, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gate-a:
+    name: Gate A — cargo check / cargo test
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-rust@v1 # v1
+        with:
+          toolchain: 1.100.1
+
+      - name: Cache cargo registry and target
+        uses: actions/cache@v4 # v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'crates/engine/Cargo.toml', 'rust-toolchain.toml') }}
+          restore-keys: |
+            cargo-${{ runner.os }}-
+
+      - name: Show Rust toolchain
+        run: rustc --version && cargo --version
+
+      - name: Gate A — cargo check (pure-std, default features)
+        run: cargo check
+
+      - name: Gate A — cargo test (pure-std, default features)
+        run: cargo test
+
+      - name: Gate A — cargo fmt check
+        run: cargo fmt --check
+
+  transport-integration:
+    name: Transport crate integration (Windows/MSVC)
+    needs: gate-a
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-rust@v1 # v1
+        with:
+          toolchain: 1.100.1
+
+      - name: Cache cargo registry and target
+        uses: actions/cache@v4 # v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-windows-${{ hashFiles('Cargo.lock', 'crates/engine/Cargo.toml', 'rust-toolchain.toml') }}
+          restore-keys: |
+            cargo-windows-
+
+      - name: Show Rust toolchain
+        run: rustc --version && cargo --version
+
+      - name: Transport integration — cargo check --features transport
+        run: cargo check --features transport
+
+      - name: Transport integration — cargo test --features transport
+        run: cargo test --features transport
