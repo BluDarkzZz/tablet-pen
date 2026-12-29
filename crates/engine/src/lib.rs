@@ -4,6 +4,7 @@ pub mod adaptive;
 pub mod capture;
 pub mod config;
 pub mod coords;
+pub mod decode;
 pub mod encode;
 pub mod discovery;
 pub mod ffi;

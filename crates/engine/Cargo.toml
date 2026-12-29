@@ -31,8 +31,17 @@ capture = []
 # Windows). No extra dependencies yet — real AMF SDK calls are left for a
 # later slice. Validated by CI on windows-latest.
 encode = []
+# Enable the hardware-decode backend (pure-std trait always; MediaCodec
+# skeleton on Android). No extra dependencies yet — real JNI/NDK/MediaCodec
+# calls are left for a later slice. Validated by CI on Android.
+decode = []
 
 [dev-dependencies]
+
+# Suppress unexpected_cfgs lint for platform-specific cfgs used in
+# feature-gated module cfg() annotations (windows, android).
+[lints.rust]
+unexpected_cfgs = { level = "allow", check-cfg = ['cfg(windows)', 'cfg(android)'] }
 
 [lib]
 name = "tablet_pen_engine"
