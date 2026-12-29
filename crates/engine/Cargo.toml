@@ -35,13 +35,12 @@ encode = []
 # skeleton on Android). No extra dependencies yet — real JNI/NDK/MediaCodec
 # calls are left for a later slice. Validated by CI on Android.
 decode = []
+# Enable the stylus-input-injection backend (pure-std trait always; Windows
+# user32 InjectSyntheticPointerInput skeleton). No extra dependencies yet —
+# real Win32 calls are left for a later slice. Validated by CI on windows-latest.
+input = []
 
 [dev-dependencies]
-
-# Suppress unexpected_cfgs lint for platform-specific cfgs used in
-# feature-gated module cfg() annotations (windows, android).
-[lints.rust]
-unexpected_cfgs = { level = "allow", check-cfg = ['cfg(windows)', 'cfg(android)'] }
 
 [lib]
 name = "tablet_pen_engine"

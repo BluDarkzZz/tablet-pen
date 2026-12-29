@@ -151,7 +151,7 @@ impl Decoder for StubDecoder {
 /// Real JNI / NDK / MediaCodec calls are not wired yet. The struct holds
 /// placeholder state and the trait methods return stub results so the module
 /// compiles and the FFI layer can be exercised on Android CI.
-#[cfg(all(feature = "decode", android))]
+#[cfg(all(feature = "decode", target_os = "android"))]
 pub struct MediaCodecDecoder {
     configured: bool,
     decoding: bool,
@@ -161,7 +161,7 @@ pub struct MediaCodecDecoder {
     dst_height: u32,
 }
 
-#[cfg(all(feature = "decode", android))]
+#[cfg(all(feature = "decode", target_os = "android"))]
 impl MediaCodecDecoder {
     pub fn new() -> Self {
         Self {
@@ -175,7 +175,7 @@ impl MediaCodecDecoder {
     }
 }
 
-#[cfg(all(feature = "decode", android))]
+#[cfg(all(feature = "decode", target_os = "android"))]
 impl Decoder for MediaCodecDecoder {
     fn configure(
         &mut self,
@@ -244,7 +244,7 @@ impl Decoder for MediaCodecDecoder {
 // Factory
 // ---------------------------------------------------------------------------
 
-#[cfg(all(feature = "decode", android))]
+#[cfg(all(feature = "decode", target_os = "android"))]
 mod mediacodec {
     use super::*;
 
@@ -253,12 +253,12 @@ mod mediacodec {
     }
 }
 
-#[cfg(all(feature = "decode", android))]
+#[cfg(all(feature = "decode", target_os = "android"))]
 pub use mediacodec::create_decoder;
 
 /// Create the decoder backend. Defaults to MediaCodec on Android when the
 /// `decode` feature is enabled; otherwise the stub.
-#[cfg(not(all(feature = "decode", android)))]
+#[cfg(not(all(feature = "decode", target_os = "android")))]
 pub fn create_decoder() -> Box<dyn Decoder> {
     Box::new(StubDecoder::new())
 }

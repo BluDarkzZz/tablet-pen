@@ -16,6 +16,7 @@
 use crate::capture::{Capture, CaptureError, CaptureEvent, create_capture};
 use crate::decode::{create_decoder, Decoder, DecoderError, DecoderEvent};
 use crate::encode::{create_encoder, Encoder, EncoderError, EncoderEvent};
+use crate::input_injector::{create_input_injector, InputInjector, InputInjectorError};
 use crate::streaming::{EncodedFrame, MediaPipeline};
 use crate::telemetry::Stats;
 use crate::transport::{create_transport, PeerAddr, Transport, TransportError, TransportEvent};
@@ -84,6 +85,17 @@ impl From<DecoderError> for TpenError {
     }
 }
 
+impl From<InputInjectorError> for TpenError {
+    fn from(e: InputInjectorError) -> Self {
+        match e {
+            InputInjectorError::NotInitialized => TpenError::NotInitialized,
+            InputInjectorError::UnsupportedProfile => TpenError::TransportFailed,
+            InputInjectorError::InjectionFailed => TpenError::TransportFailed,
+            InputInjectorError::NotActive => TpenError::TransportFailed,
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Config
 // ---------------------------------------------------------------------------
@@ -127,6 +139,7 @@ pub type PipelineHandle = *mut c_void;
 pub type CaptureHandle = *mut c_void;
 pub type DecoderHandle = *mut c_void;
 pub type EncoderHandle = *mut c_void;
+pub type InputInjectorHandle = *mut c_void;
 
 enum HandleEntry {
     Session(()),
@@ -135,6 +148,7 @@ enum HandleEntry {
     Capture(Box<dyn Capture>),
     Decoder(Box<dyn Decoder>),
     Encoder(Box<dyn Encoder>),
+    InputInjector(Box<dyn InputInjector>),
 }
 
 static HANDLES: OnceLock<Mutex<HashMap<u64, HandleEntry>>> = OnceLock::new();
@@ -977,6 +991,86 @@ pub extern "C" fn tpen_decoder_is_decoding(handle: DecoderHandle) -> c_int {
         with_handle_mut(handle as u64, |entry| match entry {
             HandleEntry::Decoder(decoder) => {
                 if decoder.is_decoding() { Ok(1) } else { Ok(0) }
+            }
+            _ => Err(TpenError::NotInitialized),
+        }).unwrap_or(Err(TpenError::NotInitialized))
+    });
+    match r {
+        Ok(n) => n.unwrap_or(0),
+        Err(_) => 0,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Stylus input injection back to Windows
+// ---------------------------------------------------------------------------
+
+/// Create an input-injector handle. Returns null on failure.
+#[no_mangle]
+pub extern "C" fn tpen_input_injector_create() -> InputInjectorHandle {
+    match std::panic::catch_unwind(|| {
+        let i = create_input_injector();
+        register_handle(HandleEntry::InputInjector(i)) as *mut c_void
+    }) {
+        Ok(p) => p,
+        Err(_) => ptr::null_mut(),
+    }
+}
+
+/// Destroy an input-injector handle. Safe to call with null.
+#[no_mangle]
+pub extern "C" fn tpen_input_injector_destroy(handle: InputInjectorHandle) {
+    let _ = std::panic::catch_unwind(|| {
+        if !handle.is_null() {
+            remove_handle(handle as u64);
+        }
+    });
+}
+
+/// Inject a synthetic pen/stylus event back into Windows. Returns
+/// TpenError::Ok on success.
+#[no_mangle]
+pub extern "C" fn tpen_input_injector_inject_pen(
+    handle: InputInjectorHandle,
+    kind: c_int,
+    x: i32,
+    y: i32,
+    pressure: u32,
+    tilt_x: u32,
+    tilt_y: u32,
+    eraser: c_int,
+) -> TpenError {
+    let r = std::panic::catch_unwind(|| {
+        if handle.is_null() {
+            return Err(TpenError::InvalidArgument);
+        }
+        with_handle_mut(handle as u64, |entry| match entry {
+            HandleEntry::InputInjector(injector) => injector
+                .inject_pen(kind, x, y, pressure, tilt_x, tilt_y, eraser)
+                .map_err(Into::into),
+            _ => Err(TpenError::NotInitialized),
+        }).unwrap_or(Err(TpenError::NotInitialized))
+    });
+    match r {
+        Ok(e) => match e {
+            Ok(()) => TpenError::Ok,
+            Err(e2) => e2,
+        },
+        Err(_) => TpenError::TransportFailed,
+    }
+}
+
+/// Whether an input-injection session is active. Returns 1 if active,
+/// 0 otherwise.
+#[no_mangle]
+pub extern "C" fn tpen_input_injector_is_active(handle: InputInjectorHandle) -> c_int {
+    let r = std::panic::catch_unwind(|| {
+        if handle.is_null() {
+            return Err(TpenError::InvalidArgument);
+        }
+        with_handle_mut(handle as u64, |entry| match entry {
+            HandleEntry::InputInjector(injector) => {
+                if injector.is_active() { Ok(1) } else { Ok(0) }
             }
             _ => Err(TpenError::NotInitialized),
         }).unwrap_or(Err(TpenError::NotInitialized))

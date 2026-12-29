@@ -77,8 +77,8 @@ jobs:
       - name: Show Rust toolchain
         run: rustc --version && cargo --version
 
-      - name: Transport + capture + encode + decode integration — cargo check --features "transport capture encode decode"
-        run: cargo check --features "transport capture encode decode"
+      - name: Transport + capture + encode + decode + input integration — cargo check --features "transport capture encode decode input"
+        run: cargo check --features "transport capture encode decode input"
 
-      - name: Transport + capture + encode + decode integration — cargo test --features "transport capture encode decode"
-        run: cargo test --features "transport capture encode decode"
+      - name: Transport + capture + encode + decode + input integration — cargo test --features "transport capture encode decode input"
+        run: cargo test --features "transport capture encode decode input"

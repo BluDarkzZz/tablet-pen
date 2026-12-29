@@ -9,6 +9,7 @@ pub mod encode;
 pub mod discovery;
 pub mod ffi;
 pub mod input;
+pub mod input_injector;
 pub mod pairing;
 pub mod protocol;
 pub mod recovery;
