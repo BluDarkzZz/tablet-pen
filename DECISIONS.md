@@ -220,3 +220,9 @@ is required before merging to `main`, pushing, tagging, or publishing.
   runner+Xcode confirmation for iPadOS 26 simulator tests; Apple Pencil model
   for testing + pressure gating.
 - Windows presentation: WinUI 3 vs WPF (does not block Gate A).
+
+## 2026-12-29 — Gate B slice is stub/skeleton only; MSVC/CI verification is the next gate
+
+- **Status:** The Gate B vertical slice landed in `crates/engine` as trait + `Stub*` + platform-skeleton pairs behind feature gates (`transport`, `capture`, `encode`, `decode`, `input`), plus FFI handle exports (`tpen_capture_*`, `tpen_encoder_*`, `tpen_decoder_*`, `tpen_input_injector_*`) through commit `87a7d02`. **None of the five backends is real functionality:** no DXGI COM calls, no AMF SDK calls, no quinn/rustls sessions, no JNI/MediaCodec calls, no Win32 synthetic-pointer injection. Unit tests exercise stubs only. This is not Gate B and not a release candidate.
+- **Toolchain:** Local machine (Rust 1.100.1) has no MSVC linker / Windows SDK, so `cargo test` and gated `cargo check` cannot link locally. `.github/workflows/rust.yml` already runs both `cargo check` and `cargo test --features "transport capture encode decode input"` on windows-latest (needs Gate A); the branch is not pushed, so CI has not run.
+- **Next:** MSVC/CI verification of the stubs, then replace skeletons with real DXGI capture, AMF encode, QUIC/rustls authenticated transport, MediaCodec decode, and user32 input injection. No more stubs are to be added without re-opening Gate B scope. Owner approval required before push/tag/merge/release.
