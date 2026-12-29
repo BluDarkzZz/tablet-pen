@@ -225,10 +225,10 @@ mod tests {
     #[test]
     fn rejects_nonzero_flags_and_reserved() {
         let mut b = encode(RecordKind::Hello, 1, &[]);
-        b[7] = 1; // nonzero flags
+        b[5] = 1; // nonzero flags (byte 5)
         assert!(decode(&b).is_err());
         let mut b = encode(RecordKind::Hello, 1, &[]);
-        b[8] = 1; // nonzero reserved
+        b[6] = 1; // nonzero reserved (byte 6)
         assert!(decode(&b).is_err());
     }
 
