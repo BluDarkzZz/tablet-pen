@@ -323,7 +323,8 @@ pub extern "C" fn tpen_transport_connect(
         }
     });
     match r {
-        Ok(e) => e.unwrap_or(TpenError::TransportFailed),
+        Ok(Ok(())) => TpenError::Ok,
+        Ok(Err(e)) => e,
         Err(_) => TpenError::TransportFailed,
     }
 }
@@ -343,10 +344,21 @@ pub extern "C" fn tpen_transport_send(
         }
         let data = unsafe { std::slice::from_raw_parts(payload, len as usize) }.to_vec();
         with_handle_mut(handle as u64, |entry| match entry {
-            HandleEntry::Transport(transport) => match transport.send(stream as u8, data) {
-                Ok(n) => n,
-                Err(_) => 0,
-            },
+            HandleEntry::Transport(transport) => {
+                #[cfg(feature = "transport")]
+                {
+                    let rt = match tokio::runtime::Runtime::new() {
+                        Ok(rt) => rt,
+                        Err(_) => 0,
+                    };
+                    rt.block_on(transport.send(stream as u8, data)).unwrap_or(0)
+                }
+                #[cfg(not(feature = "transport"))]
+                {
+                    let _ = (transport, stream, data);
+                    0
+                }
+            }
             _ => 0,
         })
         .unwrap_or(0)
@@ -445,7 +457,8 @@ pub extern "C" fn tpen_transport_disconnect(handle: TransportHandle) -> TpenErro
         }
     });
     match r {
-        Ok(e) => e.unwrap_or(TpenError::TransportFailed),
+        Ok(Ok(())) => TpenError::Ok,
+        Ok(Err(e)) => e,
         Err(_) => TpenError::TransportFailed,
     }
 }
