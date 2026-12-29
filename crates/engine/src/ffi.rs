@@ -13,6 +13,7 @@
 //! need the MSVC linker, which is unavailable locally. Under default features
 //! those calls return `TransportFailed`.
 
+use crate::capture::{Capture, CaptureError, CaptureEvent, create_capture};
 use crate::streaming::{EncodedFrame, MediaPipeline};
 use crate::telemetry::Stats;
 use crate::transport::{create_transport, PeerAddr, Transport, TransportError, TransportEvent};
@@ -44,6 +45,17 @@ impl From<TransportError> for TpenError {
             TransportError::AuthFailed | TransportError::CertificateMismatch => TpenError::AuthFailed,
             TransportError::NotConnected | TransportError::ConnectionRefused => TpenError::TransportFailed,
             _ => TpenError::TransportFailed,
+        }
+    }
+}
+
+impl From<CaptureError> for TpenError {
+    fn from(e: CaptureError) -> Self {
+        match e {
+            CaptureError::NotInitialized => TpenError::NotInitialized,
+            CaptureError::Unavailable => TpenError::TransportFailed,
+            CaptureError::DuplicationFailed | CaptureError::FrameTimeout => TpenError::TransportFailed,
+            CaptureError::NotCapturing => TpenError::TransportFailed,
         }
     }
 }
@@ -88,11 +100,13 @@ impl Default for TpenConfig {
 pub type SessionHandle = *mut c_void;
 pub type TransportHandle = *mut c_void;
 pub type PipelineHandle = *mut c_void;
+pub type CaptureHandle = *mut c_void;
 
 enum HandleEntry {
     Session(()),
     Transport(Box<dyn Transport>),
     Pipeline(Box<MediaPipeline>),
+    Capture(Box<dyn Capture>),
 }
 
 static HANDLES: OnceLock<Mutex<HashMap<u64, HandleEntry>>> = OnceLock::new();
@@ -374,6 +388,153 @@ pub extern "C" fn tpen_transport_disconnect(handle: TransportHandle) -> TpenErro
     match r {
         Ok(e) => e.unwrap_or(TpenError::TransportFailed),
         Err(_) => TpenError::TransportFailed,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Screen capture
+// ---------------------------------------------------------------------------
+
+/// Create a capture handle. Returns null on failure.
+#[no_mangle]
+pub extern "C" fn tpen_capture_create() -> CaptureHandle {
+    match std::panic::catch_unwind(|| {
+        let c = create_capture();
+        register_handle(HandleEntry::Capture(c)) as *mut c_void
+    }) {
+        Ok(p) => p,
+        Err(_) => ptr::null_mut(),
+    }
+}
+
+/// Destroy a capture handle. Safe to call with null.
+#[no_mangle]
+pub extern "C" fn tpen_capture_destroy(handle: CaptureHandle) {
+    let _ = std::panic::catch_unwind(|| {
+        if !handle.is_null() {
+            remove_handle(handle as u64);
+        }
+    });
+}
+
+/// Start capturing the primary monitor. Returns TpenError::Ok on success.
+#[no_mangle]
+pub extern "C" fn tpen_capture_start(handle: CaptureHandle) -> TpenError {
+    let r = std::panic::catch_unwind(|| {
+        if handle.is_null() {
+            return Err(TpenError::InvalidArgument);
+        }
+        with_handle_mut(handle as u64, |entry| match entry {
+            HandleEntry::Capture(capture) => capture.start().map_err(Into::into),
+            _ => Err(TpenError::NotInitialized),
+        }).unwrap_or(Err(TpenError::NotInitialized))
+    });
+    match r {
+        Ok(e) => match e {
+            Ok(()) => TpenError::Ok,
+            Err(e2) => e2,
+        },
+        Err(_) => TpenError::TransportFailed,
+    }
+}
+
+/// Stop capturing. Safe to call when not capturing.
+#[no_mangle]
+pub extern "C" fn tpen_capture_stop(handle: CaptureHandle) -> TpenError {
+    let r = std::panic::catch_unwind(|| {
+        if handle.is_null() {
+            return Err(TpenError::InvalidArgument);
+        }
+        with_handle_mut(handle as u64, |entry| match entry {
+            HandleEntry::Capture(capture) => capture.stop().map_err(Into::into),
+            _ => Err(TpenError::NotInitialized),
+        }).unwrap_or(Err(TpenError::NotInitialized))
+    });
+    match r {
+        Ok(e) => match e {
+            Ok(()) => TpenError::Ok,
+            Err(e2) => e2,
+        },
+        Err(_) => TpenError::TransportFailed,
+    }
+}
+
+/// Poll for the next capture event. Writes the event kind into `out_kind`;
+/// for FrameCaptured, writes width (u32 LE) and height (u32 LE) into `out_buf`
+/// when `out_cap >= 8`, returning the byte count. Returns 0 when no event is
+/// pending, -1 on error.
+#[no_mangle]
+pub extern "C" fn tpen_capture_poll(
+    handle: CaptureHandle,
+    out_kind: *mut c_int,
+    out_buf: *mut u8,
+    out_cap: u32,
+) -> i32 {
+    let r = std::panic::catch_unwind(|| {
+        if handle.is_null() || out_kind.is_null() {
+            return -1;
+        }
+        with_handle_mut(handle as u64, |entry| match entry {
+            HandleEntry::Capture(capture) => {
+                let waker = noop_waker();
+                let mut cx = Context::from_waker(&waker);
+                match capture.poll_event(&mut cx) {
+                    Poll::Ready(Some(Ok(event))) => {
+                        unsafe {
+                            *out_kind = match event {
+                                CaptureEvent::Started => 1,
+                                CaptureEvent::Stopped => 2,
+                                CaptureEvent::FrameCaptured { .. } => 3,
+                                CaptureEvent::Error(_) => 4,
+                            } as c_int;
+                        }
+                        if let CaptureEvent::FrameCaptured { width, height, .. } = event {
+                            if out_cap as usize >= 8 {
+                                unsafe {
+                                    let wbytes = width.to_le_bytes();
+                                    ptr::copy_nonoverlapping(wbytes.as_ptr(), out_buf, 4);
+                                    let hbytes = height.to_le_bytes();
+                                    ptr::copy_nonoverlapping(hbytes.as_ptr(), out_buf.add(4), 4);
+                                }
+                                return 8;
+                            }
+                        }
+                        0
+                    }
+                    Poll::Ready(Some(Err(_))) => {
+                        unsafe { *out_kind = 4; }
+                        -1
+                    }
+                    Poll::Ready(None) | Poll::Pending => 0,
+                }
+            }
+            _ => 0,
+        })
+        .unwrap_or(0)
+    });
+    match r {
+        Ok(n) => n,
+        Err(_) => -1,
+    }
+}
+
+/// Whether a capture session is active. Returns 1 if capturing, 0 otherwise.
+#[no_mangle]
+pub extern "C" fn tpen_capture_is_capturing(handle: CaptureHandle) -> c_int {
+    let r = std::panic::catch_unwind(|| {
+        if handle.is_null() {
+            return Err(TpenError::InvalidArgument);
+        }
+        with_handle_mut(handle as u64, |entry| match entry {
+            HandleEntry::Capture(capture) => {
+                if capture.is_capturing() { Ok(1) } else { Ok(0) }
+            }
+            _ => Err(TpenError::NotInitialized),
+        }).unwrap_or(Err(TpenError::NotInitialized))
+    });
+    match r {
+        Ok(n) => n.unwrap_or(0),
+        Err(_) => 0,
     }
 }
 

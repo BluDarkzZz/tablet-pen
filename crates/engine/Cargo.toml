@@ -23,6 +23,10 @@ default = []
 # Enable the full transport crate set (tokio, rustls, quinn, bytes, tracing).
 # Listing an optional dependency name here enables that dependency.
 transport = ["tokio", "rustls", "quinn", "bytes", "tracing"]
+# Enable the screen-capture backend (pure-std trait always; DXGI Desktop
+# Duplication skeleton on Windows). No extra dependencies yet — real COM calls
+# are left for a later slice. Validated by CI on windows-latest.
+capture = []
 
 [dev-dependencies]
 

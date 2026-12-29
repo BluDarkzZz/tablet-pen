@@ -77,8 +77,8 @@ jobs:
       - name: Show Rust toolchain
         run: rustc --version && cargo --version
 
-      - name: Transport integration — cargo check --features transport
-        run: cargo check --features transport
+      - name: Transport + capture integration — cargo check --features "transport capture"
+        run: cargo check --features "transport capture"
 
-      - name: Transport integration — cargo test --features transport
-        run: cargo test --features transport
+      - name: Transport + capture integration — cargo test --features "transport capture"
+        run: cargo test --features "transport capture"
