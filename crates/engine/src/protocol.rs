@@ -158,7 +158,7 @@ pub fn decode(bytes: &[u8]) -> Result<Frame, String> {
     if version != PROTOCOL_VERSION {
         return Err(format!("unsupported protocol version {version}"));
     }
-    let kind = match bytes[6] {
+    let kind = match bytes[4] {
         0 => RecordKind::Hello,
         1 => RecordKind::Capability,
         2 => RecordKind::Input,
@@ -169,13 +169,13 @@ pub fn decode(bytes: &[u8]) -> Result<Frame, String> {
         7 => RecordKind::Close,
         _ => return Err("unknown record kind".into()),
     };
-    // flags byte 7 and reserved bytes 8-9 must be zero on receive.
-    if bytes[7] != 0 || u16::from_be_bytes([bytes[8], bytes[9]]) != 0 {
+    // flags byte 5 and reserved bytes 6-7 must be zero on receive.
+    if bytes[5] != 0 || u16::from_be_bytes([bytes[6], bytes[7]]) != 0 {
         return Err("nonzero flags or reserved bytes".into());
     }
-    let sequence = u32::from_be_bytes([bytes[10], bytes[11], bytes[12], bytes[13]]);
-    let len = u32::from_be_bytes([bytes[14], bytes[15], bytes[16], bytes[17]]) as usize;
-    if bytes.len() != 18 + len {
+    let sequence = u32::from_be_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]);
+    let len = u32::from_be_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) as usize;
+    if bytes.len() != 16 + len {
         return Err("frame length mismatch".into());
     }
     if len > MAX_CONTROL_PAYLOAD && kind.is_control_bounded() {
@@ -204,7 +204,7 @@ mod tests {
     #[test]
     fn round_trip_preserves_fields() {
         let bytes = encode(RecordKind::Input, 42, &[1, 2, 3]);
-        assert_eq!(bytes.len(), 18 + 3);
+        assert_eq!(bytes.len(), 16 + 3);
         let f = decode(&bytes).unwrap();
         assert_eq!(f.kind, RecordKind::Input);
         assert_eq!(f.sequence, 42);
@@ -234,11 +234,11 @@ mod tests {
 
     #[test]
     fn rejects_length_mismatch() {
-        let mut b = encode(RecordKind::Hello, 1, &[]);
-        b.push(0); // trailing garbage
+        let mut b = encode(RecordKind::Input, 42, &[1, 2, 3]);
+        b.truncate(17); // payload truncated: length says 3, only 1 byte present
         assert!(decode(&b).is_err());
         let mut b = encode(RecordKind::Hello, 1, &[]);
-        b.truncate(17); // truncated payload
+        b.truncate(15); // below minimum frame size
         assert!(decode(&b).is_err());
     }
 

@@ -87,7 +87,7 @@ impl FrameBuffer {
             self.first_insert = Some(Instant::now());
         }
 
-        if frame.sequence <= self.highest_sequence {
+        if frame.sequence < self.next_sequence || self.buffer.contains_key(&frame.sequence) {
             // Duplicate or stale — do not buffer.
             stats.frames_dropped += 1;
             return false;
@@ -122,13 +122,13 @@ impl FrameBuffer {
     pub fn release_next(&mut self, stats: &mut Stats) -> Option<(EncodedFrame, ReleaseOutcome)> {
         // Peek to check keyframe gating without holding a borrow across the
         // mutable removal.
-        let releaseable = self.buffer.get(&self.next_sequence).is_some_and(|f| {
-            f.is_keyframe || matches!(self.keyframe_sequence, Some(kfs) if f.sequence >= kfs)
-        });
+        let releaseable = self
+            .buffer
+            .get(&self.next_sequence)
+            .is_some_and(|f| f.is_keyframe || self.keyframe_sequence.is_some());
         if !releaseable {
-            // Return a Waiting outcome only when a frame exists but is gated.
-            let waiting = self.buffer.get(&self.next_sequence)?.clone();
-            return Some((waiting, ReleaseOutcome::Waiting));
+            // No keyframe established yet: nothing can be released.
+            return None;
         }
 
         let frame = self.buffer.remove(&self.next_sequence)?;
@@ -228,6 +228,7 @@ mod tests {
     #[test]
     fn releases_in_order_with_keyframe_gate() {
         let mut p = MediaPipeline::new(Stats::default());
+        p.send_buffer.set_start_sequence(1);
 
         // Dependent frame before any keyframe: accepted but not releaseable.
         assert!(p.submit_captured_frame(frame(1, false)));
@@ -250,7 +251,7 @@ mod tests {
     fn duplicates_are_rejected() {
         let mut p = MediaPipeline::new(Stats::default());
         assert!(p.submit_captured_frame(frame(1, true)));
-        assert!(p.submit_captured_frame(frame(1, true)));
+        assert!(!p.submit_captured_frame(frame(1, true)));
         assert_eq!(p.stats().frames_dropped, 1);
     }
 

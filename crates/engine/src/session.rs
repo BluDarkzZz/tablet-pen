@@ -66,7 +66,7 @@ impl Session {
             (s, e) => return Err(SessionError::InvalidTransition(s, e)),
         };
         if matches!(next, SessionState::Connecting)
-            && !matches!(self.state, SessionState::Connecting)
+            && matches!(self.state, SessionState::Connected | SessionState::Paused)
         {
             self.reconnects += 1;
         }

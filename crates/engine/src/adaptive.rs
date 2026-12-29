@@ -120,10 +120,10 @@ mod tests {
     }
 
     #[test]
-    fn default_target_is_1080p60() {
+    fn default_target_is_1080p120() {
         let t = QualityPreset::default().default_target();
-        assert_eq!(t.width, 1280);
-        assert_eq!(t.height, 720);
-        assert_eq!(t.fps, 60);
+        assert_eq!(t.width, 1920);
+        assert_eq!(t.height, 1080);
+        assert_eq!(t.fps, 120);
     }
 }

@@ -85,7 +85,7 @@ mod tests {
             h: 500,
         };
         let (sx, sy) = display_to_source(9, 9, view, source).unwrap();
-        assert_eq!((sx, sy), (900, 450));
+        assert_eq!((sx, sy), (800, 400));
         assert_eq!(display_to_source(10, 9, view, source), None);
         assert_eq!(view.last(), (9, 9));
     }

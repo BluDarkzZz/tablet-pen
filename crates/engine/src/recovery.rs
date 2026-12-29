@@ -104,10 +104,11 @@ mod tests {
             ..Default::default()
         };
         let mut st = RecoveryState::default();
-        for i in 0..3 {
+        for i in 0..2 {
             st.record_failure(&policy, format!("err{i}"));
             assert!(!st.exhausted(&policy));
         }
+        st.record_failure(&policy, "err2".into());
         assert!(st.exhausted(&policy));
     }
 }
