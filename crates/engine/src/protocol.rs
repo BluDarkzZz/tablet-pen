@@ -184,7 +184,7 @@ pub fn decode(bytes: &[u8]) -> Result<Frame, String> {
     Ok(Frame {
         kind,
         sequence,
-        payload: bytes[18..].to_vec(),
+        payload: bytes[2 + HEADER_LEN..].to_vec(),
     })
 }
 
