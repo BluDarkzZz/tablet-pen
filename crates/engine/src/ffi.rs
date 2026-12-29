@@ -14,6 +14,7 @@
 //! those calls return `TransportFailed`.
 
 use crate::capture::{Capture, CaptureError, CaptureEvent, create_capture};
+use crate::encode::{create_encoder, Encoder, EncoderError, EncoderEvent};
 use crate::streaming::{EncodedFrame, MediaPipeline};
 use crate::telemetry::Stats;
 use crate::transport::{create_transport, PeerAddr, Transport, TransportError, TransportEvent};
@@ -60,6 +61,17 @@ impl From<CaptureError> for TpenError {
     }
 }
 
+impl From<EncoderError> for TpenError {
+    fn from(e: EncoderError) -> Self {
+        match e {
+            EncoderError::NotInitialized => TpenError::NotInitialized,
+            EncoderError::UnsupportedProfile => TpenError::TransportFailed,
+            EncoderError::NotConfigured | EncoderError::EncodeFailed => TpenError::TransportFailed,
+            EncoderError::NotEncoding => TpenError::TransportFailed,
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Config
 // ---------------------------------------------------------------------------
@@ -101,12 +113,14 @@ pub type SessionHandle = *mut c_void;
 pub type TransportHandle = *mut c_void;
 pub type PipelineHandle = *mut c_void;
 pub type CaptureHandle = *mut c_void;
+pub type EncoderHandle = *mut c_void;
 
 enum HandleEntry {
     Session(()),
     Transport(Box<dyn Transport>),
     Pipeline(Box<MediaPipeline>),
     Capture(Box<dyn Capture>),
+    Encoder(Box<dyn Encoder>),
 }
 
 static HANDLES: OnceLock<Mutex<HashMap<u64, HandleEntry>>> = OnceLock::new();
@@ -528,6 +542,214 @@ pub extern "C" fn tpen_capture_is_capturing(handle: CaptureHandle) -> c_int {
         with_handle_mut(handle as u64, |entry| match entry {
             HandleEntry::Capture(capture) => {
                 if capture.is_capturing() { Ok(1) } else { Ok(0) }
+            }
+            _ => Err(TpenError::NotInitialized),
+        }).unwrap_or(Err(TpenError::NotInitialized))
+    });
+    match r {
+        Ok(n) => n.unwrap_or(0),
+        Err(_) => 0,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Hardware encode
+// ---------------------------------------------------------------------------
+
+/// Create an encoder handle. Returns null on failure.
+#[no_mangle]
+pub extern "C" fn tpen_encoder_create() -> EncoderHandle {
+    match std::panic::catch_unwind(|| {
+        let e = create_encoder();
+        register_handle(HandleEntry::Encoder(e)) as *mut c_void
+    }) {
+        Ok(p) => p,
+        Err(_) => ptr::null_mut(),
+    }
+}
+
+/// Destroy an encoder handle. Safe to call with null.
+#[no_mangle]
+pub extern "C" fn tpen_encoder_destroy(handle: EncoderHandle) {
+    let _ = std::panic::catch_unwind(|| {
+        if !handle.is_null() {
+            remove_handle(handle as u64);
+        }
+    });
+}
+
+/// Configure the encoder with source/destination dimensions, framerate and
+/// bitrate. Returns TpenError::Ok on success.
+#[no_mangle]
+pub extern "C" fn tpen_encoder_configure(
+    handle: EncoderHandle,
+    src_width: u32,
+    src_height: u32,
+    dst_width: u32,
+    dst_height: u32,
+    fps: u32,
+    bitrate_bps: u32,
+) -> TpenError {
+    let r = std::panic::catch_unwind(|| {
+        if handle.is_null() {
+            return Err(TpenError::InvalidArgument);
+        }
+        with_handle_mut(handle as u64, |entry| match entry {
+            HandleEntry::Encoder(encoder) => encoder
+                .configure(src_width, src_height, dst_width, dst_height, fps, bitrate_bps)
+                .map_err(Into::into),
+            _ => Err(TpenError::NotInitialized),
+        }).unwrap_or(Err(TpenError::NotInitialized))
+    });
+    match r {
+        Ok(e) => match e {
+            Ok(()) => TpenError::Ok,
+            Err(e2) => e2,
+        },
+        Err(_) => TpenError::TransportFailed,
+    }
+}
+
+/// Start encoding. Returns TpenError::Ok on success.
+#[no_mangle]
+pub extern "C" fn tpen_encoder_start(handle: EncoderHandle) -> TpenError {
+    let r = std::panic::catch_unwind(|| {
+        if handle.is_null() {
+            return Err(TpenError::InvalidArgument);
+        }
+        with_handle_mut(handle as u64, |entry| match entry {
+            HandleEntry::Encoder(encoder) => encoder.start().map_err(Into::into),
+            _ => Err(TpenError::NotInitialized),
+        }).unwrap_or(Err(TpenError::NotInitialized))
+    });
+    match r {
+        Ok(e) => match e {
+            Ok(()) => TpenError::Ok,
+            Err(e2) => e2,
+        },
+        Err(_) => TpenError::TransportFailed,
+    }
+}
+
+/// Stop encoding. Safe to call when not encoding.
+#[no_mangle]
+pub extern "C" fn tpen_encoder_stop(handle: EncoderHandle) -> TpenError {
+    let r = std::panic::catch_unwind(|| {
+        if handle.is_null() {
+            return Err(TpenError::InvalidArgument);
+        }
+        with_handle_mut(handle as u64, |entry| match entry {
+            HandleEntry::Encoder(encoder) => encoder.stop().map_err(Into::into),
+            _ => Err(TpenError::NotInitialized),
+        }).unwrap_or(Err(TpenError::NotInitialized))
+    });
+    match r {
+        Ok(e) => match e {
+            Ok(()) => TpenError::Ok,
+            Err(e2) => e2,
+        },
+        Err(_) => TpenError::TransportFailed,
+    }
+}
+
+/// Submit a raw frame for encoding. Returns bytes accepted, or 0 if not
+/// encoding.
+#[no_mangle]
+pub extern "C" fn tpen_encoder_encode_frame(
+    handle: EncoderHandle,
+    width: u32,
+    height: u32,
+    timestamp_ms: u64,
+) -> u32 {
+    let r = std::panic::catch_unwind(|| {
+        if handle.is_null() {
+            return Ok(0);
+        }
+        with_handle_mut(handle as u64, |entry| match entry {
+            HandleEntry::Encoder(encoder) => encoder.encode_frame(width, height, timestamp_ms),
+            _ => Err(EncoderError::NotInitialized),
+        }).unwrap_or(Err(EncoderError::NotInitialized))
+    });
+    match r {
+        Ok(e) => match e {
+            Ok(n) => n,
+            Err(_) => 0,
+        },
+        Err(_) => 0,
+    }
+}
+
+/// Poll for the next encode event. Writes the event kind into `out_kind`;
+/// for Encoded, writes bytes (u32 LE), is_keyframe (u32 LE) and timestamp_ms
+/// (u64 LE) into `out_buf` when `out_cap >= 16`, returning the byte count.
+/// Returns 0 when no event is pending, -1 on error.
+#[no_mangle]
+pub extern "C" fn tpen_encoder_poll(
+    handle: EncoderHandle,
+    out_kind: *mut c_int,
+    out_buf: *mut u8,
+    out_cap: u32,
+) -> i32 {
+    let r = std::panic::catch_unwind(|| {
+        if handle.is_null() || out_kind.is_null() {
+            return -1;
+        }
+        with_handle_mut(handle as u64, |entry| match entry {
+            HandleEntry::Encoder(encoder) => {
+                let waker = noop_waker();
+                let mut cx = Context::from_waker(&waker);
+                match encoder.poll_event(&mut cx) {
+                    Poll::Ready(Some(Ok(event))) => {
+                        unsafe {
+                            *out_kind = match event {
+                                EncoderEvent::Configured => 1,
+                                EncoderEvent::Encoded { .. } => 2,
+                                EncoderEvent::Stopped => 3,
+                                EncoderEvent::Error(_) => 4,
+                            } as c_int;
+                        }
+                        if let EncoderEvent::Encoded { bytes, is_keyframe, timestamp_ms } = event {
+                            if out_cap as usize >= 16 {
+                                unsafe {
+                                    let bbytes = (bytes as u32).to_le_bytes();
+                                    ptr::copy_nonoverlapping(bbytes.as_ptr(), out_buf, 4);
+                                    let kbytes = if is_keyframe { 1u32 } else { 0u32 }.to_le_bytes();
+                                    ptr::copy_nonoverlapping(kbytes.as_ptr(), out_buf.add(4), 4);
+                                    let tbytes = timestamp_ms.to_le_bytes();
+                                    ptr::copy_nonoverlapping(tbytes.as_ptr(), out_buf.add(8), 8);
+                                }
+                                return 16;
+                            }
+                        }
+                        0
+                    }
+                    Poll::Ready(Some(Err(_))) => {
+                        unsafe { *out_kind = 4; }
+                        -1
+                    }
+                    Poll::Ready(None) | Poll::Pending => 0,
+                }
+            }
+            _ => 0,
+        })
+        .unwrap_or(0)
+    });
+    match r {
+        Ok(n) => n,
+        Err(_) => -1,
+    }
+}
+
+/// Whether an encode session is active. Returns 1 if encoding, 0 otherwise.
+#[no_mangle]
+pub extern "C" fn tpen_encoder_is_encoding(handle: EncoderHandle) -> c_int {
+    let r = std::panic::catch_unwind(|| {
+        if handle.is_null() {
+            return Err(TpenError::InvalidArgument);
+        }
+        with_handle_mut(handle as u64, |entry| match entry {
+            HandleEntry::Encoder(encoder) => {
+                if encoder.is_encoding() { Ok(1) } else { Ok(0) }
             }
             _ => Err(TpenError::NotInitialized),
         }).unwrap_or(Err(TpenError::NotInitialized))

@@ -27,6 +27,10 @@ transport = ["tokio", "rustls", "quinn", "bytes", "tracing"]
 # Duplication skeleton on Windows). No extra dependencies yet — real COM calls
 # are left for a later slice. Validated by CI on windows-latest.
 capture = []
+# Enable the hardware-encode backend (pure-std trait always; AMF skeleton on
+# Windows). No extra dependencies yet — real AMF SDK calls are left for a
+# later slice. Validated by CI on windows-latest.
+encode = []
 
 [dev-dependencies]
 
