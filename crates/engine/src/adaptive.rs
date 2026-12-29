@@ -60,22 +60,46 @@ impl QualityPreset {
     pub fn default_target(&self) -> StreamingTarget {
         match self {
             QualityPreset::Auto => StreamingTarget {
-                width: 1920, height: 1080, fps: 120, bitrate_bps: 10_000_000, codec: Codec::Hevc,
+                width: 1920,
+                height: 1080,
+                fps: 120,
+                bitrate_bps: 10_000_000,
+                codec: Codec::Hevc,
             },
             QualityPreset::UltraLowLatency => StreamingTarget {
-                width: 1280, height: 720, fps: 60, bitrate_bps: 4_000_000, codec: Codec::Avc,
+                width: 1280,
+                height: 720,
+                fps: 60,
+                bitrate_bps: 4_000_000,
+                codec: Codec::Avc,
             },
             QualityPreset::Drawing => StreamingTarget {
-                width: 1920, height: 1080, fps: 120, bitrate_bps: 12_000_000, codec: Codec::Hevc,
+                width: 1920,
+                height: 1080,
+                fps: 120,
+                bitrate_bps: 12_000_000,
+                codec: Codec::Hevc,
             },
             QualityPreset::MaxQuality => StreamingTarget {
-                width: 3840, height: 2160, fps: 60, bitrate_bps: 25_000_000, codec: Codec::Hevc,
+                width: 3840,
+                height: 2160,
+                fps: 60,
+                bitrate_bps: 25_000_000,
+                codec: Codec::Hevc,
             },
             QualityPreset::Productivity => StreamingTarget {
-                width: 1920, height: 1080, fps: 30, bitrate_bps: 3_000_000, codec: Codec::Avc,
+                width: 1920,
+                height: 1080,
+                fps: 30,
+                bitrate_bps: 3_000_000,
+                codec: Codec::Avc,
             },
             QualityPreset::BatterySaver => StreamingTarget {
-                width: 1280, height: 720, fps: 30, bitrate_bps: 2_000_000, codec: Codec::Avc,
+                width: 1280,
+                height: 720,
+                fps: 30,
+                bitrate_bps: 2_000_000,
+                codec: Codec::Avc,
             },
         }
     }

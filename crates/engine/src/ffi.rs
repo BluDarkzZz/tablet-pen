@@ -13,14 +13,14 @@
 //! need the MSVC linker, which is unavailable locally. Under default features
 //! those calls return `TransportFailed`.
 
-use crate::capture::{Capture, CaptureError, CaptureEvent, create_capture};
+use crate::capture::{create_capture, Capture, CaptureError, CaptureEvent};
 use crate::decode::{create_decoder, Decoder, DecoderError, DecoderEvent};
+use crate::discovery::TransportType;
 use crate::encode::{create_encoder, Encoder, EncoderError, EncoderEvent};
 use crate::input_injector::{create_input_injector, InputInjector, InputInjectorError};
 use crate::streaming::{EncodedFrame, MediaPipeline};
 use crate::telemetry::Stats;
 use crate::transport::{create_transport, PeerAddr, Transport, TransportError, TransportEvent};
-use crate::discovery::TransportType;
 use std::collections::HashMap;
 use std::ffi::CStr;
 use std::os::raw::{c_char, c_int, c_void};
@@ -45,8 +45,12 @@ pub enum TpenError {
 impl From<TransportError> for TpenError {
     fn from(e: TransportError) -> Self {
         match e {
-            TransportError::AuthFailed | TransportError::CertificateMismatch => TpenError::AuthFailed,
-            TransportError::NotConnected | TransportError::ConnectionRefused => TpenError::TransportFailed,
+            TransportError::AuthFailed | TransportError::CertificateMismatch => {
+                TpenError::AuthFailed
+            }
+            TransportError::NotConnected | TransportError::ConnectionRefused => {
+                TpenError::TransportFailed
+            }
             _ => TpenError::TransportFailed,
         }
     }
@@ -57,7 +61,9 @@ impl From<CaptureError> for TpenError {
         match e {
             CaptureError::NotInitialized => TpenError::NotInitialized,
             CaptureError::Unavailable => TpenError::TransportFailed,
-            CaptureError::DuplicationFailed | CaptureError::FrameTimeout => TpenError::TransportFailed,
+            CaptureError::DuplicationFailed | CaptureError::FrameTimeout => {
+                TpenError::TransportFailed
+            }
             CaptureError::NotCapturing => TpenError::TransportFailed,
         }
     }
@@ -273,7 +279,9 @@ pub extern "C" fn tpen_transport_connect(
             return Err(TpenError::InvalidArgument);
         }
         let p = unsafe { &*peer };
-        let serial = unsafe { CStr::from_ptr(p.serial) }.to_string_lossy().into_owned();
+        let serial = unsafe { CStr::from_ptr(p.serial) }
+            .to_string_lossy()
+            .into_owned();
         let transport_type = if p.transport_type == 1 {
             TransportType::Wifi
         } else {
@@ -282,7 +290,9 @@ pub extern "C" fn tpen_transport_connect(
         let address = if p.address.is_null() || p.address_len == 0 {
             None
         } else {
-            let addr_str = unsafe { CStr::from_ptr(p.address) }.to_string_lossy().into_owned();
+            let addr_str = unsafe { CStr::from_ptr(p.address) }
+                .to_string_lossy()
+                .into_owned();
             addr_str.parse().ok()
         };
         let peer_addr = PeerAddr {
@@ -299,10 +309,12 @@ pub extern "C" fn tpen_transport_connect(
                         Ok(rt) => rt,
                         Err(_) => return Err(TpenError::TransportFailed),
                     };
-                    rt.block_on(transport.connect(peer_addr)).map_err(Into::into)
+                    rt.block_on(transport.connect(peer_addr))
+                        .map_err(Into::into)
                 }
                 _ => Err(TpenError::NotInitialized),
-            }).unwrap_or(Err(TpenError::NotInitialized))
+            })
+            .unwrap_or(Err(TpenError::NotInitialized))
         }
         #[cfg(not(feature = "transport"))]
         {
@@ -336,7 +348,8 @@ pub extern "C" fn tpen_transport_send(
                 Err(_) => 0,
             },
             _ => 0,
-        }).unwrap_or(0)
+        })
+        .unwrap_or(0)
     });
     match r {
         Ok(n) => n,
@@ -385,14 +398,17 @@ pub extern "C" fn tpen_transport_poll(
                         0
                     }
                     Poll::Ready(Some(Err(_))) => {
-                        unsafe { *out_kind = 4; }
+                        unsafe {
+                            *out_kind = 4;
+                        }
                         -1
                     }
                     Poll::Ready(None) | Poll::Pending => 0,
                 }
             }
             _ => 0,
-        }).unwrap_or(0)
+        })
+        .unwrap_or(0)
     });
     match r {
         Ok(n) => n,
@@ -419,7 +435,8 @@ pub extern "C" fn tpen_transport_disconnect(handle: TransportHandle) -> TpenErro
                     rt.block_on(transport.disconnect()).map_err(Into::into)
                 }
                 _ => Err(TpenError::NotInitialized),
-            }).unwrap_or(Err(TpenError::NotInitialized))
+            })
+            .unwrap_or(Err(TpenError::NotInitialized))
         }
         #[cfg(not(feature = "transport"))]
         {
@@ -469,7 +486,8 @@ pub extern "C" fn tpen_capture_start(handle: CaptureHandle) -> TpenError {
         with_handle_mut(handle as u64, |entry| match entry {
             HandleEntry::Capture(capture) => capture.start().map_err(Into::into),
             _ => Err(TpenError::NotInitialized),
-        }).unwrap_or(Err(TpenError::NotInitialized))
+        })
+        .unwrap_or(Err(TpenError::NotInitialized))
     });
     match r {
         Ok(e) => match e {
@@ -490,7 +508,8 @@ pub extern "C" fn tpen_capture_stop(handle: CaptureHandle) -> TpenError {
         with_handle_mut(handle as u64, |entry| match entry {
             HandleEntry::Capture(capture) => capture.stop().map_err(Into::into),
             _ => Err(TpenError::NotInitialized),
-        }).unwrap_or(Err(TpenError::NotInitialized))
+        })
+        .unwrap_or(Err(TpenError::NotInitialized))
     });
     match r {
         Ok(e) => match e {
@@ -544,7 +563,9 @@ pub extern "C" fn tpen_capture_poll(
                         0
                     }
                     Poll::Ready(Some(Err(_))) => {
-                        unsafe { *out_kind = 4; }
+                        unsafe {
+                            *out_kind = 4;
+                        }
                         -1
                     }
                     Poll::Ready(None) | Poll::Pending => 0,
@@ -569,10 +590,15 @@ pub extern "C" fn tpen_capture_is_capturing(handle: CaptureHandle) -> c_int {
         }
         with_handle_mut(handle as u64, |entry| match entry {
             HandleEntry::Capture(capture) => {
-                if capture.is_capturing() { Ok(1) } else { Ok(0) }
+                if capture.is_capturing() {
+                    Ok(1)
+                } else {
+                    Ok(0)
+                }
             }
             _ => Err(TpenError::NotInitialized),
-        }).unwrap_or(Err(TpenError::NotInitialized))
+        })
+        .unwrap_or(Err(TpenError::NotInitialized))
     });
     match r {
         Ok(n) => n.unwrap_or(0),
@@ -624,10 +650,18 @@ pub extern "C" fn tpen_encoder_configure(
         }
         with_handle_mut(handle as u64, |entry| match entry {
             HandleEntry::Encoder(encoder) => encoder
-                .configure(src_width, src_height, dst_width, dst_height, fps, bitrate_bps)
+                .configure(
+                    src_width,
+                    src_height,
+                    dst_width,
+                    dst_height,
+                    fps,
+                    bitrate_bps,
+                )
                 .map_err(Into::into),
             _ => Err(TpenError::NotInitialized),
-        }).unwrap_or(Err(TpenError::NotInitialized))
+        })
+        .unwrap_or(Err(TpenError::NotInitialized))
     });
     match r {
         Ok(e) => match e {
@@ -648,7 +682,8 @@ pub extern "C" fn tpen_encoder_start(handle: EncoderHandle) -> TpenError {
         with_handle_mut(handle as u64, |entry| match entry {
             HandleEntry::Encoder(encoder) => encoder.start().map_err(Into::into),
             _ => Err(TpenError::NotInitialized),
-        }).unwrap_or(Err(TpenError::NotInitialized))
+        })
+        .unwrap_or(Err(TpenError::NotInitialized))
     });
     match r {
         Ok(e) => match e {
@@ -669,7 +704,8 @@ pub extern "C" fn tpen_encoder_stop(handle: EncoderHandle) -> TpenError {
         with_handle_mut(handle as u64, |entry| match entry {
             HandleEntry::Encoder(encoder) => encoder.stop().map_err(Into::into),
             _ => Err(TpenError::NotInitialized),
-        }).unwrap_or(Err(TpenError::NotInitialized))
+        })
+        .unwrap_or(Err(TpenError::NotInitialized))
     });
     match r {
         Ok(e) => match e {
@@ -696,7 +732,8 @@ pub extern "C" fn tpen_encoder_encode_frame(
         with_handle_mut(handle as u64, |entry| match entry {
             HandleEntry::Encoder(encoder) => encoder.encode_frame(width, height, timestamp_ms),
             _ => Err(EncoderError::NotInitialized),
-        }).unwrap_or(Err(EncoderError::NotInitialized))
+        })
+        .unwrap_or(Err(EncoderError::NotInitialized))
     });
     match r {
         Ok(e) => match e {
@@ -736,12 +773,18 @@ pub extern "C" fn tpen_encoder_poll(
                                 EncoderEvent::Error(_) => 4,
                             } as c_int;
                         }
-                        if let EncoderEvent::Encoded { bytes, is_keyframe, timestamp_ms } = event {
+                        if let EncoderEvent::Encoded {
+                            bytes,
+                            is_keyframe,
+                            timestamp_ms,
+                        } = event
+                        {
                             if out_cap as usize >= 16 {
                                 unsafe {
                                     let bbytes = (bytes as u32).to_le_bytes();
                                     ptr::copy_nonoverlapping(bbytes.as_ptr(), out_buf, 4);
-                                    let kbytes = if is_keyframe { 1u32 } else { 0u32 }.to_le_bytes();
+                                    let kbytes =
+                                        if is_keyframe { 1u32 } else { 0u32 }.to_le_bytes();
                                     ptr::copy_nonoverlapping(kbytes.as_ptr(), out_buf.add(4), 4);
                                     let tbytes = timestamp_ms.to_le_bytes();
                                     ptr::copy_nonoverlapping(tbytes.as_ptr(), out_buf.add(8), 8);
@@ -752,7 +795,9 @@ pub extern "C" fn tpen_encoder_poll(
                         0
                     }
                     Poll::Ready(Some(Err(_))) => {
-                        unsafe { *out_kind = 4; }
+                        unsafe {
+                            *out_kind = 4;
+                        }
                         -1
                     }
                     Poll::Ready(None) | Poll::Pending => 0,
@@ -777,10 +822,15 @@ pub extern "C" fn tpen_encoder_is_encoding(handle: EncoderHandle) -> c_int {
         }
         with_handle_mut(handle as u64, |entry| match entry {
             HandleEntry::Encoder(encoder) => {
-                if encoder.is_encoding() { Ok(1) } else { Ok(0) }
+                if encoder.is_encoding() {
+                    Ok(1)
+                } else {
+                    Ok(0)
+                }
             }
             _ => Err(TpenError::NotInitialized),
-        }).unwrap_or(Err(TpenError::NotInitialized))
+        })
+        .unwrap_or(Err(TpenError::NotInitialized))
     });
     match r {
         Ok(n) => n.unwrap_or(0),
@@ -835,7 +885,8 @@ pub extern "C" fn tpen_decoder_configure(
                 .configure(src_width, src_height, dst_width, dst_height, codec, fps)
                 .map_err(Into::into),
             _ => Err(TpenError::NotInitialized),
-        }).unwrap_or(Err(TpenError::NotInitialized))
+        })
+        .unwrap_or(Err(TpenError::NotInitialized))
     });
     match r {
         Ok(e) => match e {
@@ -856,7 +907,8 @@ pub extern "C" fn tpen_decoder_start(handle: DecoderHandle) -> TpenError {
         with_handle_mut(handle as u64, |entry| match entry {
             HandleEntry::Decoder(decoder) => decoder.start().map_err(Into::into),
             _ => Err(TpenError::NotInitialized),
-        }).unwrap_or(Err(TpenError::NotInitialized))
+        })
+        .unwrap_or(Err(TpenError::NotInitialized))
     });
     match r {
         Ok(e) => match e {
@@ -877,7 +929,8 @@ pub extern "C" fn tpen_decoder_stop(handle: DecoderHandle) -> TpenError {
         with_handle_mut(handle as u64, |entry| match entry {
             HandleEntry::Decoder(decoder) => decoder.stop().map_err(Into::into),
             _ => Err(TpenError::NotInitialized),
-        }).unwrap_or(Err(TpenError::NotInitialized))
+        })
+        .unwrap_or(Err(TpenError::NotInitialized))
     });
     match r {
         Ok(e) => match e {
@@ -904,7 +957,8 @@ pub extern "C" fn tpen_decoder_submit_frame(
         with_handle_mut(handle as u64, |entry| match entry {
             HandleEntry::Decoder(decoder) => decoder.submit_frame(width, height, timestamp_ms),
             _ => Err(DecoderError::NotInitialized),
-        }).unwrap_or(Err(DecoderError::NotInitialized))
+        })
+        .unwrap_or(Err(DecoderError::NotInitialized))
     });
     match r {
         Ok(e) => match e {
@@ -965,7 +1019,9 @@ pub extern "C" fn tpen_decoder_poll(
                         0
                     }
                     Poll::Ready(Some(Err(_))) => {
-                        unsafe { *out_kind = 4; }
+                        unsafe {
+                            *out_kind = 4;
+                        }
                         -1
                     }
                     Poll::Ready(None) | Poll::Pending => 0,
@@ -990,10 +1046,15 @@ pub extern "C" fn tpen_decoder_is_decoding(handle: DecoderHandle) -> c_int {
         }
         with_handle_mut(handle as u64, |entry| match entry {
             HandleEntry::Decoder(decoder) => {
-                if decoder.is_decoding() { Ok(1) } else { Ok(0) }
+                if decoder.is_decoding() {
+                    Ok(1)
+                } else {
+                    Ok(0)
+                }
             }
             _ => Err(TpenError::NotInitialized),
-        }).unwrap_or(Err(TpenError::NotInitialized))
+        })
+        .unwrap_or(Err(TpenError::NotInitialized))
     });
     match r {
         Ok(n) => n.unwrap_or(0),
@@ -1049,7 +1110,8 @@ pub extern "C" fn tpen_input_injector_inject_pen(
                 .inject_pen(kind, x, y, pressure, tilt_x, tilt_y, eraser)
                 .map_err(Into::into),
             _ => Err(TpenError::NotInitialized),
-        }).unwrap_or(Err(TpenError::NotInitialized))
+        })
+        .unwrap_or(Err(TpenError::NotInitialized))
     });
     match r {
         Ok(e) => match e {
@@ -1070,10 +1132,15 @@ pub extern "C" fn tpen_input_injector_is_active(handle: InputInjectorHandle) -> 
         }
         with_handle_mut(handle as u64, |entry| match entry {
             HandleEntry::InputInjector(injector) => {
-                if injector.is_active() { Ok(1) } else { Ok(0) }
+                if injector.is_active() {
+                    Ok(1)
+                } else {
+                    Ok(0)
+                }
             }
             _ => Err(TpenError::NotInitialized),
-        }).unwrap_or(Err(TpenError::NotInitialized))
+        })
+        .unwrap_or(Err(TpenError::NotInitialized))
     });
     match r {
         Ok(n) => n.unwrap_or(0),
@@ -1132,10 +1199,15 @@ pub extern "C" fn tpen_submit_captured_frame(
                     nal_type,
                     is_keyframe: is_keyframe != 0,
                 };
-                if pipeline.submit_captured_frame(frame) { 1 } else { 0 }
+                if pipeline.submit_captured_frame(frame) {
+                    1
+                } else {
+                    0
+                }
             }
             _ => 0,
-        }).unwrap_or(0)
+        })
+        .unwrap_or(0)
     });
     match r {
         Ok(n) => n,
@@ -1161,23 +1233,28 @@ pub extern "C" fn tpen_next_frame_for_send(
         }
         with_handle_mut(handle as u64, |entry| match entry {
             HandleEntry::Pipeline(pipeline) => match pipeline.next_frame_for_send() {
-                Some((frame, _)) => {
-                    unsafe {
-                        if !out_nal_type.is_null() { *out_nal_type = frame.nal_type; }
-                        if !out_is_keyframe.is_null() {
-                            *out_is_keyframe = if frame.is_keyframe { 1 } else { 0 };
-                        }
-                        if !out_timestamp_ms.is_null() { *out_timestamp_ms = frame.timestamp_ms; }
-                        if !out_sequence.is_null() { *out_sequence = frame.sequence; }
-                        let n = frame.payload.len().min(out_cap as usize);
-                        ptr::copy_nonoverlapping(frame.payload.as_ptr(), out_payload, n);
-                        n as u32
+                Some((frame, _)) => unsafe {
+                    if !out_nal_type.is_null() {
+                        *out_nal_type = frame.nal_type;
                     }
-                }
+                    if !out_is_keyframe.is_null() {
+                        *out_is_keyframe = if frame.is_keyframe { 1 } else { 0 };
+                    }
+                    if !out_timestamp_ms.is_null() {
+                        *out_timestamp_ms = frame.timestamp_ms;
+                    }
+                    if !out_sequence.is_null() {
+                        *out_sequence = frame.sequence;
+                    }
+                    let n = frame.payload.len().min(out_cap as usize);
+                    ptr::copy_nonoverlapping(frame.payload.as_ptr(), out_payload, n);
+                    n as u32
+                },
                 None => 0,
             },
             _ => 0,
-        }).unwrap_or(0)
+        })
+        .unwrap_or(0)
     });
     match r {
         Ok(n) => n,
@@ -1210,10 +1287,15 @@ pub extern "C" fn tpen_submit_received_frame(
                     nal_type,
                     is_keyframe: is_keyframe != 0,
                 };
-                if pipeline.submit_received_frame(frame) { 1 } else { 0 }
+                if pipeline.submit_received_frame(frame) {
+                    1
+                } else {
+                    0
+                }
             }
             _ => 0,
-        }).unwrap_or(0)
+        })
+        .unwrap_or(0)
     });
     match r {
         Ok(n) => n,
@@ -1238,23 +1320,28 @@ pub extern "C" fn tpen_next_frame_for_decode(
         }
         with_handle_mut(handle as u64, |entry| match entry {
             HandleEntry::Pipeline(pipeline) => match pipeline.next_frame_for_decode() {
-                Some((frame, _)) => {
-                    unsafe {
-                        if !out_nal_type.is_null() { *out_nal_type = frame.nal_type; }
-                        if !out_is_keyframe.is_null() {
-                            *out_is_keyframe = if frame.is_keyframe { 1 } else { 0 };
-                        }
-                        if !out_timestamp_ms.is_null() { *out_timestamp_ms = frame.timestamp_ms; }
-                        if !out_sequence.is_null() { *out_sequence = frame.sequence; }
-                        let n = frame.payload.len().min(out_cap as usize);
-                        ptr::copy_nonoverlapping(frame.payload.as_ptr(), out_payload, n);
-                        n as u32
+                Some((frame, _)) => unsafe {
+                    if !out_nal_type.is_null() {
+                        *out_nal_type = frame.nal_type;
                     }
-                }
+                    if !out_is_keyframe.is_null() {
+                        *out_is_keyframe = if frame.is_keyframe { 1 } else { 0 };
+                    }
+                    if !out_timestamp_ms.is_null() {
+                        *out_timestamp_ms = frame.timestamp_ms;
+                    }
+                    if !out_sequence.is_null() {
+                        *out_sequence = frame.sequence;
+                    }
+                    let n = frame.payload.len().min(out_cap as usize);
+                    ptr::copy_nonoverlapping(frame.payload.as_ptr(), out_payload, n);
+                    n as u32
+                },
                 None => 0,
             },
             _ => 0,
-        }).unwrap_or(0)
+        })
+        .unwrap_or(0)
     });
     match r {
         Ok(n) => n,
@@ -1266,8 +1353,15 @@ pub extern "C" fn tpen_next_frame_for_decode(
 // Stylus input (input back to Windows)
 // ---------------------------------------------------------------------------
 
-pub type TpenInputCallback =
-    unsafe extern "C" fn(kind: c_int, x: i32, y: i32, pressure: f32, tilt_x: f32, tilt_y: f32, eraser: c_int);
+pub type TpenInputCallback = unsafe extern "C" fn(
+    kind: c_int,
+    x: i32,
+    y: i32,
+    pressure: f32,
+    tilt_x: f32,
+    tilt_y: f32,
+    eraser: c_int,
+);
 
 static INPUT_CALLBACK: OnceLock<Mutex<Option<TpenInputCallback>>> = OnceLock::new();
 
@@ -1377,9 +1471,7 @@ fn noop_waker() -> std::task::Waker {
     unsafe fn noop_drop(_: *const ()) {}
     const VTABLE: std::task::RawWakerVTable =
         std::task::RawWakerVTable::new(noop_clone, noop_wake, noop_wake, noop_drop);
-    unsafe {
-        std::task::Waker::from_raw(std::task::RawWaker::new(ptr::null(), &VTABLE))
-    }
+    unsafe { std::task::Waker::from_raw(std::task::RawWaker::new(ptr::null(), &VTABLE)) }
 }
 
 #[cfg(test)]

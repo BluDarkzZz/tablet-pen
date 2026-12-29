@@ -2,7 +2,11 @@
 //! Names mirror legacy keys; parsing never panics on unknown values.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TouchMode { Touch, Gestures, Pen }
+pub enum TouchMode {
+    Touch,
+    Gestures,
+    Pen,
+}
 
 impl TouchMode {
     pub fn parse(s: &str) -> Self {
@@ -32,7 +36,11 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { touch_mode: TouchMode::Touch, fit_mode: true, wireless_enabled: false }
+        Settings {
+            touch_mode: TouchMode::Touch,
+            fit_mode: true,
+            wireless_enabled: false,
+        }
     }
 }
 
@@ -40,7 +48,11 @@ impl Default for Settings {
 pub fn parse_legacy(map: &std::collections::HashMap<String, String>) -> Settings {
     let touch_mode = if let Some(v) = map.get("touchMode") {
         TouchMode::parse(v)
-    } else if map.get("canvasGestures").map(|v| v == "true").unwrap_or(false) {
+    } else if map
+        .get("canvasGestures")
+        .map(|v| v == "true")
+        .unwrap_or(false)
+    {
         TouchMode::Gestures
     } else {
         TouchMode::Touch
@@ -48,7 +60,10 @@ pub fn parse_legacy(map: &std::collections::HashMap<String, String>) -> Settings
     Settings {
         touch_mode,
         fit_mode: map.get("fitMode").map(|v| v != "fill").unwrap_or(true),
-        wireless_enabled: map.get("wirelessEnabled").map(|v| v == "true").unwrap_or(false),
+        wireless_enabled: map
+            .get("wirelessEnabled")
+            .map(|v| v == "true")
+            .unwrap_or(false),
     }
 }
 

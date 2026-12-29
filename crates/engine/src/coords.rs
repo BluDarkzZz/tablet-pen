@@ -72,8 +72,18 @@ mod tests {
 
     #[test]
     fn inclusive_last_pixel_maps() {
-        let view = Rect { x: 0, y: 0, w: 10, h: 10 };
-        let source = Rect { x: -100, y: -50, w: 1000, h: 500 };
+        let view = Rect {
+            x: 0,
+            y: 0,
+            w: 10,
+            h: 10,
+        };
+        let source = Rect {
+            x: -100,
+            y: -50,
+            w: 1000,
+            h: 500,
+        };
         let (sx, sy) = display_to_source(9, 9, view, source).unwrap();
         assert_eq!((sx, sy), (900, 450));
         assert_eq!(display_to_source(10, 9, view, source), None);
@@ -82,14 +92,32 @@ mod tests {
 
     #[test]
     fn signed_origin_offset() {
-        let view = Rect { x: 5, y: 5, w: 10, h: 10 };
-        let source = Rect { x: -2000, y: 0, w: 1920, h: 1080 };
+        let view = Rect {
+            x: 5,
+            y: 5,
+            w: 10,
+            h: 10,
+        };
+        let source = Rect {
+            x: -2000,
+            y: 0,
+            w: 1920,
+            h: 1080,
+        };
         assert_eq!(display_to_source(5, 5, view, source), Some((-2000, 0)));
     }
 
     #[test]
     fn fit_letterboxes_wide_bounds() {
-        let r = fit_rect(Rect { x: 0, y: 0, w: 1000, h: 500 }, 16.0 / 9.0);
+        let r = fit_rect(
+            Rect {
+                x: 0,
+                y: 0,
+                w: 1000,
+                h: 500,
+            },
+            16.0 / 9.0,
+        );
         assert_eq!(r.w, 888);
         assert_eq!(r.h, 500);
         assert_eq!(r.x, 56);
@@ -97,7 +125,15 @@ mod tests {
 
     #[test]
     fn fill_crops_wide_bounds() {
-        let r = fill_rect(Rect { x: 0, y: 0, w: 1000, h: 500 }, 16.0 / 9.0);
+        let r = fill_rect(
+            Rect {
+                x: 0,
+                y: 0,
+                w: 1000,
+                h: 500,
+            },
+            16.0 / 9.0,
+        );
         assert_eq!(r.w, 1000);
         assert_eq!(r.h, 563);
         assert!(r.h >= 500);

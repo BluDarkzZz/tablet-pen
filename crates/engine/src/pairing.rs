@@ -31,7 +31,11 @@ pub struct Pairing {
 
 impl Pairing {
     pub fn new() -> Self {
-        Pairing { state: PairingState::Unpaired, peer: None, local_identity_stored: false }
+        Pairing {
+            state: PairingState::Unpaired,
+            peer: None,
+            local_identity_stored: false,
+        }
     }
 
     pub fn is_paired(&self) -> bool {
@@ -72,18 +76,32 @@ mod tests {
         let mut p = Pairing::new();
         assert!(!p.is_paired());
         p.record_enrollment(
-            PeerIdentity { serial: "S1".into(), cert_fingerprint_sha256: [42; 32], address: Some("10.0.0.5".into()) },
+            PeerIdentity {
+                serial: "S1".into(),
+                cert_fingerprint_sha256: [42; 32],
+                address: Some("10.0.0.5".into()),
+            },
             true,
         );
         assert!(p.is_paired());
-        assert_eq!(p.peer.as_ref().unwrap().address.as_deref(), Some("10.0.0.5"));
+        assert_eq!(
+            p.peer.as_ref().unwrap().address.as_deref(),
+            Some("10.0.0.5")
+        );
         assert!(p.local_identity_stored);
     }
 
     #[test]
     fn forget_clears_identity() {
         let mut p = Pairing::new();
-        p.record_enrollment(PeerIdentity { serial: "S1".into(), cert_fingerprint_sha256: [1; 32], address: None }, true);
+        p.record_enrollment(
+            PeerIdentity {
+                serial: "S1".into(),
+                cert_fingerprint_sha256: [1; 32],
+                address: None,
+            },
+            true,
+        );
         p.forget();
         assert!(!p.is_paired());
         assert_eq!(p.state, PairingState::Forgotten);
@@ -93,8 +111,18 @@ mod tests {
     #[test]
     fn refresh_address_updates_peer() {
         let mut p = Pairing::new();
-        p.record_enrollment(PeerIdentity { serial: "S1".into(), cert_fingerprint_sha256: [1; 32], address: None }, true);
+        p.record_enrollment(
+            PeerIdentity {
+                serial: "S1".into(),
+                cert_fingerprint_sha256: [1; 32],
+                address: None,
+            },
+            true,
+        );
         p.refresh_address("10.0.0.9".into());
-        assert_eq!(p.peer.as_ref().unwrap().address.as_deref(), Some("10.0.0.9"));
+        assert_eq!(
+            p.peer.as_ref().unwrap().address.as_deref(),
+            Some("10.0.0.9")
+        );
     }
 }

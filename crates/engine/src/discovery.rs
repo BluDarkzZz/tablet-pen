@@ -48,11 +48,15 @@ impl Discovery {
     }
 
     pub fn usb_devices(&self) -> impl Iterator<Item = &DiscoveredDevice> {
-        self.devices.iter().filter(move |d| d.transport == TransportType::Usb)
+        self.devices
+            .iter()
+            .filter(move |d| d.transport == TransportType::Usb)
     }
 
     pub fn wifi_devices(&self) -> impl Iterator<Item = &DiscoveredDevice> {
-        self.devices.iter().filter(move |d| d.transport == TransportType::Wifi)
+        self.devices
+            .iter()
+            .filter(move |d| d.transport == TransportType::Wifi)
     }
 
     pub fn clear(&mut self) {
@@ -80,14 +84,27 @@ mod tests {
             name: Some("tablet".into()),
         });
         assert_eq!(d.devices.len(), 1);
-        assert_eq!(d.find_by_serial("S1").unwrap().name.as_deref(), Some("tablet"));
+        assert_eq!(
+            d.find_by_serial("S1").unwrap().name.as_deref(),
+            Some("tablet")
+        );
     }
 
     #[test]
     fn usb_and_wifi_same_serial_coexist() {
         let mut d = Discovery::new();
-        d.add(DiscoveredDevice { serial: "S1".into(), transport: TransportType::Usb, address: None, name: None });
-        d.add(DiscoveredDevice { serial: "S1".into(), transport: TransportType::Wifi, address: Some("10.0.0.5".into()), name: None });
+        d.add(DiscoveredDevice {
+            serial: "S1".into(),
+            transport: TransportType::Usb,
+            address: None,
+            name: None,
+        });
+        d.add(DiscoveredDevice {
+            serial: "S1".into(),
+            transport: TransportType::Wifi,
+            address: Some("10.0.0.5".into()),
+            name: None,
+        });
         assert_eq!(d.usb_devices().count(), 1);
         assert_eq!(d.wifi_devices().count(), 1);
     }

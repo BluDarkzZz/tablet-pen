@@ -77,16 +77,24 @@ pub enum TransportEvent {
 /// Pure-std: compiles under default features without the MSVC linker.
 pub trait Transport: Send + Sync {
     /// Connect to the peer, perform mutual authentication and pin check.
-    fn connect(&mut self, peer: PeerAddr) -> Pin<Box<dyn std::future::Future<Output = Result<(), TransportError>> + Send>>;
+    fn connect(
+        &mut self,
+        peer: PeerAddr,
+    ) -> Pin<Box<dyn std::future::Future<Output = Result<(), TransportError>> + Send>>;
 
     /// Send a bounded, framed message on the given logical stream.
     fn send(&mut self, stream: u8, payload: Vec<u8>) -> Result<u32, TransportError>;
 
     /// Poll for the next incoming event. Returns `None` while idle.
-    fn poll_event(&mut self, cx: &mut Context<'_>) -> Poll<Option<Result<TransportEvent, TransportError>>>;
+    fn poll_event(
+        &mut self,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<TransportEvent, TransportError>>>;
 
     /// Close the connection gracefully. Safe to call multiple times.
-    fn disconnect(&mut self) -> Pin<Box<dyn std::future::Future<Output = Result<(), TransportError>> + Send>>;
+    fn disconnect(
+        &mut self,
+    ) -> Pin<Box<dyn std::future::Future<Output = Result<(), TransportError>> + Send>>;
 
     /// The peer we are connected to, if any.
     fn peer_addr(&self) -> Option<&PeerAddr>;
@@ -126,7 +134,9 @@ impl Transport for StubTransport {
         Poll::Pending
     }
 
-    fn disconnect(&mut self) -> Pin<Box<dyn std::future::Future<Output = Result<(), TransportError>> + Send>> {
+    fn disconnect(
+        &mut self,
+    ) -> Pin<Box<dyn std::future::Future<Output = Result<(), TransportError>> + Send>> {
         Box::pin(std::future::ready(Ok(())))
     }
 
@@ -166,7 +176,9 @@ mod feature_gated {
         pub fn new() -> Result<Self, TransportError> {
             let (event_tx, event_rx) = tokio::sync::mpsc::channel(EVENT_CHANNEL_CAP);
             let endpoint = quinn::Endpoint::client(
-                "0.0.0.0:0".parse().map_err(|e| TransportError::Io(e.to_string()))?,
+                "0.0.0.0:0"
+                    .parse()
+                    .map_err(|e| TransportError::Io(e.to_string()))?,
             )
             .map_err(|e| TransportError::Io(e.to_string()))?;
             Ok(Self {
@@ -192,7 +204,11 @@ mod feature_gated {
                                 Ok(0) => break,
                                 Ok(n) => {
                                     let payload = buf.split_to(n).freeze().to_vec();
-                                    if tx.send(Ok(TransportEvent::DataReceived(payload))).await.is_err() {
+                                    if tx
+                                        .send(Ok(TransportEvent::DataReceived(payload)))
+                                        .await
+                                        .is_err()
+                                    {
                                         break;
                                     }
                                 }
@@ -214,7 +230,11 @@ mod feature_gated {
                     match datagram {
                         Ok(d) => {
                             let payload = d.contents().to_vec();
-                            if event_tx.send(Ok(TransportEvent::DataReceived(payload))).await.is_err() {
+                            if event_tx
+                                .send(Ok(TransportEvent::DataReceived(payload)))
+                                .await
+                                .is_err()
+                            {
                                 break;
                             }
                         }
@@ -253,7 +273,10 @@ mod feature_gated {
         }
 
         fn send(&mut self, stream: u8, payload: Vec<u8>) -> Result<u32, TransportError> {
-            let conn = self.connection.as_ref().ok_or(TransportError::NotConnected)?;
+            let conn = self
+                .connection
+                .as_ref()
+                .ok_or(TransportError::NotConnected)?;
             let total = payload.len() as u32;
 
             match stream {
@@ -291,7 +314,9 @@ mod feature_gated {
             self.event_rx.poll_recv(cx)
         }
 
-        fn disconnect(&mut self) -> Pin<Box<dyn std::future::Future<Output = Result<(), TransportError>> + Send>> {
+        fn disconnect(
+            &mut self,
+        ) -> Pin<Box<dyn std::future::Future<Output = Result<(), TransportError>> + Send>> {
             let conn = match self.connection.take() {
                 Some(c) => c,
                 None => return Box::pin(std::future::ready(Ok(()))),
@@ -346,7 +371,8 @@ mod feature_gated {
         async fn connect_tls(
             addr: SocketAddr,
             config: std::sync::Arc<rustls::ClientConfig>,
-        ) -> Result<tokio_rustls::client::TlsStream<tokio::net::TcpStream>, TransportError> {
+        ) -> Result<tokio_rustls::client::TlsStream<tokio::net::TcpStream>, TransportError>
+        {
             let tcp = tokio::net::TcpStream::connect(addr)
                 .await
                 .map_err(|e| TransportError::Io(e.to_string()))?;
@@ -371,7 +397,11 @@ mod feature_gated {
                         Ok(0) => break,
                         Ok(n) => {
                             let payload = buf[..n].to_vec();
-                            if event_tx.send(Ok(TransportEvent::DataReceived(payload))).await.is_err() {
+                            if event_tx
+                                .send(Ok(TransportEvent::DataReceived(payload)))
+                                .await
+                                .is_err()
+                            {
                                 break;
                             }
                         }
@@ -423,7 +453,9 @@ mod feature_gated {
                             .map_err(|e| TransportError::Io(e.to_string()))?;
                         payload.drain(..n);
                     }
-                    conn.flush().await.map_err(|e| TransportError::Io(e.to_string()))?;
+                    conn.flush()
+                        .await
+                        .map_err(|e| TransportError::Io(e.to_string()))?;
                 }
                 1 => {
                     let conn = self.video.as_mut().ok_or(TransportError::NotConnected)?;
@@ -434,7 +466,9 @@ mod feature_gated {
                             .map_err(|e| TransportError::Io(e.to_string()))?;
                         payload.drain(..n);
                     }
-                    conn.flush().await.map_err(|e| TransportError::Io(e.to_string()))?;
+                    conn.flush()
+                        .await
+                        .map_err(|e| TransportError::Io(e.to_string()))?;
                 }
                 _ => {
                     return Err(TransportError::Io(
@@ -452,7 +486,9 @@ mod feature_gated {
             self.event_rx.poll_recv(cx)
         }
 
-        fn disconnect(&mut self) -> Pin<Box<dyn std::future::Future<Output = Result<(), TransportError>> + Send>> {
+        fn disconnect(
+            &mut self,
+        ) -> Pin<Box<dyn std::future::Future<Output = Result<(), TransportError>> + Send>> {
             let fut = async move {
                 if let Some(c) = self.control.take() {
                     let _ = c.shutdown().await;

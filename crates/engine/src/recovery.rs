@@ -70,7 +70,11 @@ mod tests {
 
     #[test]
     fn backoff_grows_and_clamps() {
-        let policy = RecoveryPolicy { initial_backoff_ms: 1000, max_backoff_ms: 4000, ..Default::default() };
+        let policy = RecoveryPolicy {
+            initial_backoff_ms: 1000,
+            max_backoff_ms: 4000,
+            ..Default::default()
+        };
         let mut st = RecoveryState::default();
         assert_eq!(st.next_backoff_ms(&policy), 1000);
         st.record_failure(&policy, "e1".into());
@@ -95,7 +99,10 @@ mod tests {
 
     #[test]
     fn exhaustion_after_max_attempts() {
-        let policy = RecoveryPolicy { max_attempts: 3, ..Default::default() };
+        let policy = RecoveryPolicy {
+            max_attempts: 3,
+            ..Default::default()
+        };
         let mut st = RecoveryState::default();
         for i in 0..3 {
             st.record_failure(&policy, format!("err{i}"));

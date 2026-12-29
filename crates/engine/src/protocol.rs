@@ -54,12 +54,24 @@ pub struct Capabilities {
 impl Capabilities {
     pub fn flags(&self) -> u32 {
         let mut f = 0u32;
-        if self.pen_pressure { f |= 1 << 0; }
-        if self.pen_tilt { f |= 1 << 1; }
-        if self.multi_touch { f |= 1 << 2; }
-        if self.hevc { f |= 1 << 3; }
-        if self.av1 { f |= 1 << 4; }
-        if self.low_latency { f |= 1 << 5; }
+        if self.pen_pressure {
+            f |= 1 << 0;
+        }
+        if self.pen_tilt {
+            f |= 1 << 1;
+        }
+        if self.multi_touch {
+            f |= 1 << 2;
+        }
+        if self.hevc {
+            f |= 1 << 3;
+        }
+        if self.av1 {
+            f |= 1 << 4;
+        }
+        if self.low_latency {
+            f |= 1 << 5;
+        }
         f
     }
     pub fn from_flags(f: u32) -> Self {
@@ -169,7 +181,11 @@ pub fn decode(bytes: &[u8]) -> Result<Frame, String> {
     if len > MAX_CONTROL_PAYLOAD && kind.is_control_bounded() {
         return Err("control payload exceeds limit".into());
     }
-    Ok(Frame { kind, sequence, payload: bytes[18..].to_vec() })
+    Ok(Frame {
+        kind,
+        sequence,
+        payload: bytes[18..].to_vec(),
+    })
 }
 
 #[cfg(test)]
@@ -228,17 +244,57 @@ mod tests {
 
     #[test]
     fn negotiate_intersects_and_gates_av1() {
-        let a = Capabilities { pen_pressure: true, pen_tilt: false, multi_touch: true, hevc: true, av1: true, low_latency: true };
-        let b = Capabilities { pen_pressure: true, pen_tilt: true, multi_touch: false, hevc: true, av1: false, low_latency: true };
+        let a = Capabilities {
+            pen_pressure: true,
+            pen_tilt: false,
+            multi_touch: true,
+            hevc: true,
+            av1: true,
+            low_latency: true,
+        };
+        let b = Capabilities {
+            pen_pressure: true,
+            pen_tilt: true,
+            multi_touch: false,
+            hevc: true,
+            av1: false,
+            low_latency: true,
+        };
         let n = negotiate(a, b);
-        assert!(n.pen_pressure && !n.pen_tilt && !n.multi_touch && n.hevc && !n.av1 && n.low_latency);
+        assert!(
+            n.pen_pressure && !n.pen_tilt && !n.multi_touch && n.hevc && !n.av1 && n.low_latency
+        );
     }
 
     #[test]
     fn media_kind_gated_by_hevc_capability() {
-        assert!(!is_kind_permitted(RecordKind::MediaHeader, Capabilities { hevc: false, ..Capabilities::from_flags(0) }));
-        assert!(!is_kind_permitted(RecordKind::MediaChunk, Capabilities { hevc: false, ..Capabilities::from_flags(0) }));
-        assert!(is_kind_permitted(RecordKind::MediaHeader, Capabilities { hevc: true, ..Capabilities::from_flags(0) }));
-        assert!(is_kind_permitted(RecordKind::Input, Capabilities { hevc: false, ..Capabilities::from_flags(0) }));
+        assert!(!is_kind_permitted(
+            RecordKind::MediaHeader,
+            Capabilities {
+                hevc: false,
+                ..Capabilities::from_flags(0)
+            }
+        ));
+        assert!(!is_kind_permitted(
+            RecordKind::MediaChunk,
+            Capabilities {
+                hevc: false,
+                ..Capabilities::from_flags(0)
+            }
+        ));
+        assert!(is_kind_permitted(
+            RecordKind::MediaHeader,
+            Capabilities {
+                hevc: true,
+                ..Capabilities::from_flags(0)
+            }
+        ));
+        assert!(is_kind_permitted(
+            RecordKind::Input,
+            Capabilities {
+                hevc: false,
+                ..Capabilities::from_flags(0)
+            }
+        ));
     }
 }

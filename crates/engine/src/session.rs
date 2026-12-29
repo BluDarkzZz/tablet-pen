@@ -39,7 +39,11 @@ pub struct Session {
 
 impl Session {
     pub fn new(id: u64) -> Self {
-        Session { id, state: SessionState::Idle, reconnects: 0 }
+        Session {
+            id,
+            state: SessionState::Idle,
+            reconnects: 0,
+        }
     }
 
     /// Apply an event, returning the new state or an error for invalid
@@ -53,13 +57,17 @@ impl Session {
             (SessionState::Paused, SessionEvent::ResumeRequested) => SessionState::Connected,
             (SessionState::Connected, SessionEvent::TransportLost) => SessionState::Connecting,
             (SessionState::Connecting, SessionEvent::TransportRecovered) => SessionState::Connected,
-            (SessionState::Connected | SessionState::Paused, SessionEvent::DisconnectRequested) => SessionState::Closed,
+            (SessionState::Connected | SessionState::Paused, SessionEvent::DisconnectRequested) => {
+                SessionState::Closed
+            }
             (SessionState::Connected, SessionEvent::Closed) => SessionState::Closed,
             (SessionState::Paused, SessionEvent::Closed) => SessionState::Closed,
             (SessionState::Closed, _) => return Err(SessionError::AlreadyClosed),
             (s, e) => return Err(SessionError::InvalidTransition(s, e)),
         };
-        if matches!(next, SessionState::Connecting) && !matches!(self.state, SessionState::Connecting) {
+        if matches!(next, SessionState::Connecting)
+            && !matches!(self.state, SessionState::Connecting)
+        {
             self.reconnects += 1;
         }
         self.state = next;
@@ -78,10 +86,22 @@ mod tests {
     #[test]
     fn connect_then_pause_then_resume() {
         let mut s = Session::new(1);
-        assert_eq!(s.transition(SessionEvent::ConnectRequested).unwrap(), SessionState::Connecting);
-        assert_eq!(s.transition(SessionEvent::Connected).unwrap(), SessionState::Connected);
-        assert_eq!(s.transition(SessionEvent::PauseRequested).unwrap(), SessionState::Paused);
-        assert_eq!(s.transition(SessionEvent::ResumeRequested).unwrap(), SessionState::Connected);
+        assert_eq!(
+            s.transition(SessionEvent::ConnectRequested).unwrap(),
+            SessionState::Connecting
+        );
+        assert_eq!(
+            s.transition(SessionEvent::Connected).unwrap(),
+            SessionState::Connected
+        );
+        assert_eq!(
+            s.transition(SessionEvent::PauseRequested).unwrap(),
+            SessionState::Paused
+        );
+        assert_eq!(
+            s.transition(SessionEvent::ResumeRequested).unwrap(),
+            SessionState::Connected
+        );
         assert!(s.is_connected());
     }
 
@@ -91,7 +111,10 @@ mod tests {
         assert!(s.transition(SessionEvent::DisconnectRequested).is_err());
         s.transition(SessionEvent::ConnectRequested).unwrap();
         s.transition(SessionEvent::Connected).unwrap();
-        assert_eq!(s.transition(SessionEvent::Closed).unwrap(), SessionState::Closed);
+        assert_eq!(
+            s.transition(SessionEvent::Closed).unwrap(),
+            SessionState::Closed
+        );
         assert!(s.transition(SessionEvent::ResumeRequested).is_err());
     }
 
@@ -103,6 +126,9 @@ mod tests {
         s.transition(SessionEvent::TransportLost).unwrap();
         assert_eq!(s.state, SessionState::Connecting);
         assert_eq!(s.reconnects, 1);
-        assert_eq!(s.transition(SessionEvent::TransportRecovered).unwrap(), SessionState::Connected);
+        assert_eq!(
+            s.transition(SessionEvent::TransportRecovered).unwrap(),
+            SessionState::Connected
+        );
     }
 }
