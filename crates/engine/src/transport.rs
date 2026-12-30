@@ -162,7 +162,9 @@ impl Transport for StubTransport {
 mod feature_gated {
     use super::*;
     use bytes::BytesMut;
+    use std::sync::Arc;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::sync::Mutex;
     use tracing::debug;
 
     // -----------------------------------------------------------------------
@@ -175,7 +177,7 @@ mod feature_gated {
     pub struct QuicTransport {
         peer: Option<PeerAddr>,
         endpoint: quinn::Endpoint,
-        connection: Option<quinn::Connection>,
+        connection: Arc<Mutex<Option<quinn::Connection>>>,
         event_tx: tokio::sync::mpsc::Sender<Result<TransportEvent, TransportError>>,
         event_rx: tokio::sync::mpsc::Receiver<Result<TransportEvent, TransportError>>,
     }
@@ -192,7 +194,7 @@ mod feature_gated {
             Ok(Self {
                 peer: None,
                 endpoint,
-                connection: None,
+                connection: Arc::new(Mutex::new(None)),
                 event_tx,
                 event_rx,
             })
@@ -252,26 +254,29 @@ mod feature_gated {
         fn connect(
             &mut self,
             peer: PeerAddr,
-        ) -> Pin<Box<dyn std::future::Future<Output = Result<(), TransportError>> + Send + '_>>
-        {
+        ) -> Pin<Box<dyn std::future::Future<Output = Result<(), TransportError>> + Send>> {
+            // Extract owned/cloneable handles before the future so it captures
+            // no `&mut self` and can be `'static`. `peer` is stored synchronously;
+            // the connection is stored into the mutex after the handshake.
+            let endpoint = self.endpoint.clone();
+            let connection = self.connection.clone();
+            let event_tx = self.event_tx.clone();
+            let peer_address = peer.address;
+            let peer_serial = peer.serial.clone();
+            self.peer = Some(peer);
+
             let fut = async move {
-                let peer_addr = *peer
-                    .address
-                    .as_ref()
-                    .ok_or(TransportError::ConnectionRefused)?;
-                let new_conn = self
-                    .endpoint
+                let peer_addr = peer_address.ok_or(TransportError::ConnectionRefused)?;
+                let new_conn = endpoint
                     .connect(peer_addr, "tablet-pen")
                     .map_err(|e| TransportError::Io(e.to_string()))?
                     .await
                     .map_err(|e| TransportError::Io(e.to_string()))?;
 
-                Self::spawn_connection_reader(new_conn.clone(), self.event_tx.clone());
-                Self::spawn_datagram_reader(new_conn.clone(), self.event_tx.clone());
+                *connection.lock().await = Some(new_conn.clone());
+                Self::spawn_connection_reader(new_conn.clone(), event_tx.clone());
+                Self::spawn_datagram_reader(new_conn, event_tx);
 
-                let peer_serial = peer.serial.clone();
-                self.peer = Some(peer);
-                self.connection = Some(new_conn);
                 debug!(transport = "quic", peer = %peer_serial, "QUIC connection established");
                 Ok(())
             };
@@ -285,12 +290,13 @@ mod feature_gated {
             payload: Vec<u8>,
         ) -> Pin<Box<dyn std::future::Future<Output = Result<u32, TransportError>> + Send>>
         {
-            let conn = match self.connection.as_ref() {
-                Some(c) => c.clone(),
-                None => return Box::pin(std::future::ready(Err(TransportError::NotConnected))),
-            };
+            let connection = self.connection.clone();
             let total = payload.len() as u32;
             Box::pin(async move {
+                let conn = match connection.lock().await.as_ref() {
+                    Some(c) => c.clone(),
+                    None => return Err(TransportError::NotConnected),
+                };
                 match stream {
                     0 | 1 => {
                         // Reliable unidirectional streams: control (0) and input (1).
@@ -328,11 +334,12 @@ mod feature_gated {
         fn disconnect(
             &mut self,
         ) -> Pin<Box<dyn std::future::Future<Output = Result<(), TransportError>> + Send>> {
-            let conn = match self.connection.take() {
-                Some(c) => c,
-                None => return Box::pin(std::future::ready(Ok(()))),
-            };
+            let connection = self.connection.clone();
             let fut = async move {
+                let conn = match connection.lock().await.take() {
+                    Some(c) => c,
+                    None => return Ok(()),
+                };
                 conn.close(quinn::VarInt::from_u64(0).unwrap(), b"");
                 Ok(())
             };
@@ -350,8 +357,8 @@ mod feature_gated {
 
     pub struct TlsTransport {
         peer: Option<PeerAddr>,
-        control: Option<tokio_rustls::client::TlsStream<tokio::net::TcpStream>>,
-        video: Option<tokio_rustls::client::TlsStream<tokio::net::TcpStream>>,
+        control: Arc<Mutex<Option<tokio_rustls::client::TlsStream<tokio::net::TcpStream>>>>,
+        video: Arc<Mutex<Option<tokio_rustls::client::TlsStream<tokio::net::TcpStream>>>>,
         event_tx: tokio::sync::mpsc::Sender<Result<TransportEvent, TransportError>>,
         event_rx: tokio::sync::mpsc::Receiver<Result<TransportEvent, TransportError>>,
     }
@@ -361,8 +368,8 @@ mod feature_gated {
             let (event_tx, event_rx) = tokio::sync::mpsc::channel(EVENT_CHANNEL_CAP);
             Ok(Self {
                 peer: None,
-                control: None,
-                video: None,
+                control: Arc::new(Mutex::new(None)),
+                video: Arc::new(Mutex::new(None)),
                 event_tx,
                 event_rx,
             })
@@ -424,31 +431,35 @@ mod feature_gated {
         fn connect(
             &mut self,
             peer: PeerAddr,
-        ) -> Pin<Box<dyn std::future::Future<Output = Result<(), TransportError>> + Send + '_>>
-        {
+        ) -> Pin<Box<dyn std::future::Future<Output = Result<(), TransportError>> + Send>> {
+            // Extract owned/cloneable handles before the future so it captures
+            // no `&mut self` and can be `'static`. `peer` is stored synchronously;
+            // the streams are stored into their mutexes after the handshakes.
+            let control = self.control.clone();
+            let video = self.video.clone();
+            let event_tx = self.event_tx.clone();
+            let peer_address = peer.address;
+            let peer_serial = peer.serial.clone();
+            self.peer = Some(peer);
+
             let fut = async move {
-                let peer_addr = *peer
-                    .address
-                    .as_ref()
-                    .ok_or(TransportError::ConnectionRefused)?;
+                let peer_addr = peer_address.ok_or(TransportError::ConnectionRefused)?;
                 let config = Self::tls_config()?;
                 let control_addr = SocketAddr::new(peer_addr.ip(), 39971);
                 let video_addr = SocketAddr::new(peer_addr.ip(), 39972);
 
-                let control = Self::connect_tls(control_addr, config.clone()).await?;
-                let video = Self::connect_tls(video_addr, config).await?;
+                let control_stream = Self::connect_tls(control_addr, config.clone()).await?;
+                let video_stream = Self::connect_tls(video_addr, config).await?;
 
-                let peer_serial = peer.serial.clone();
-                self.peer = Some(peer);
-                self.control = Some(control);
-                self.video = Some(video);
+                *control.lock().await = Some(control_stream);
+                *video.lock().await = Some(video_stream);
 
                 // Spawn reader tasks; they take ownership of the streams, so
                 // take them back out of the handle fields.
-                let control = self.control.take().unwrap();
-                let video = self.video.take().unwrap();
-                Self::spawn_reader(control, self.event_tx.clone());
-                Self::spawn_reader(video, self.event_tx.clone());
+                let control_stream = control.lock().await.take().unwrap();
+                let video_stream = video.lock().await.take().unwrap();
+                Self::spawn_reader(control_stream, event_tx.clone());
+                Self::spawn_reader(video_stream, event_tx);
 
                 debug!(transport = "tls", peer = %peer_serial, "TLS connections established");
                 Ok(())
@@ -463,11 +474,14 @@ mod feature_gated {
             mut payload: Vec<u8>,
         ) -> Pin<Box<dyn std::future::Future<Output = Result<u32, TransportError>> + Send>>
         {
+            let control = self.control.clone();
+            let video = self.video.clone();
             let total = payload.len() as u32;
             Box::pin(async move {
                 match stream {
                     0 => {
-                        let conn = self.control.as_mut().ok_or(TransportError::NotConnected)?;
+                        let mut guard = control.lock().await;
+                        let conn = guard.as_mut().ok_or(TransportError::NotConnected)?;
                         while !payload.is_empty() {
                             let n = conn
                                 .write(&payload)
@@ -480,7 +494,8 @@ mod feature_gated {
                             .map_err(|e| TransportError::Io(e.to_string()))?;
                     }
                     1 => {
-                        let conn = self.video.as_mut().ok_or(TransportError::NotConnected)?;
+                        let mut guard = video.lock().await;
+                        let conn = guard.as_mut().ok_or(TransportError::NotConnected)?;
                         while !payload.is_empty() {
                             let n = conn
                                 .write(&payload)
@@ -512,11 +527,13 @@ mod feature_gated {
         fn disconnect(
             &mut self,
         ) -> Pin<Box<dyn std::future::Future<Output = Result<(), TransportError>> + Send>> {
+            let control = self.control.clone();
+            let video = self.video.clone();
             let fut = async move {
-                if let Some(c) = self.control.take() {
+                if let Some(mut c) = control.lock().await.take() {
                     let _ = c.shutdown().await;
                 }
-                if let Some(c) = self.video.take() {
+                if let Some(mut c) = video.lock().await.take() {
                     let _ = c.shutdown().await;
                 }
                 Ok(())
