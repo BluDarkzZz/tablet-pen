@@ -136,7 +136,7 @@ use windows::Win32::Graphics::Direct3D11::{
 use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory1, IDXGIAdapter, IDXGIFactory1, IDXGIOutput, IDXGIOutput1,
     IDXGIOutputDuplication, IDXGIResource, DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_NOT_FOUND,
-    DXGI_ERROR_WAIT_TIMEOUT, DXGI_OUTDUPL_FRAME_INFO, DXGI_OUTPUT_DESC,
+    DXGI_ERROR_WAIT_TIMEOUT, DXGI_OUTDUPL_FRAME_INFO,
 };
 
 /// Guard that guarantees `IDXGIOutputDuplication::ReleaseFrame` is called
@@ -275,7 +275,7 @@ impl DxgiCapture {
             .cast::<IDXGIOutput1>()
             .map_err(|_| CaptureError::DuplicationFailed)?;
         let duplication = output1
-            .DuplicateOutput(device.clone())
+            .DuplicateOutput(&device)
             .map_err(|_| CaptureError::DuplicationFailed)?;
 
         let mut com = self
