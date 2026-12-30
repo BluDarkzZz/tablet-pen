@@ -5,7 +5,15 @@
 pub const PROTOCOL_VERSION: u16 = 1;
 pub const MAX_CONTROL_PAYLOAD: usize = 4096;
 
-/// Frame header size in bytes (14-byte header):
+/// Magic bytes prepended to every frame for frame resynchronization after
+/// corruption. The version field alone is not a sync marker.
+pub const PROTOCOL_MAGIC: [u8; 2] = [0x54, 0x50]; // "TP"
+
+/// Length of the magic prefix, in bytes.
+pub const MAGIC_LEN: usize = PROTOCOL_MAGIC.len(); // 2
+
+/// Frame header size in bytes, excluding the magic prefix (14-byte header).
+/// Relative to the header start (i.e. wire offset = MAGIC_LEN + these):
 ///   0-1  version u16
 ///   2    kind u8
 ///   3    flags u8
@@ -13,11 +21,19 @@ pub const MAX_CONTROL_PAYLOAD: usize = 4096;
 ///   6-9  sequence u32
 ///  10-13 payload length u32
 ///  14..   payload
+///
+/// Full wire layout (big-endian throughout, 16 bytes of fixed overhead):
+///   0-1  magic 0x54 0x50
+///   2-3  version u16
+///   4    kind u8
+///   5    flags u8
+///   6-7  reserved u16
+///   8-11 sequence u32
+///  12-15 payload length u32
+///  16..   payload
+///
+/// Total fixed overhead: MAGIC_LEN (2) + HEADER_LEN (14) = 16 bytes.
 pub const HEADER_LEN: usize = 14;
-
-/// Magic bytes prepended to every frame for frame resynchronization after
-/// corruption. The version field alone is not a sync marker.
-pub const PROTOCOL_MAGIC: [u8; 2] = [0x54, 0x50]; // "TP"
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RecordKind {
@@ -135,7 +151,7 @@ pub fn encode(kind: RecordKind, sequence: u32, payload: &[u8]) -> Vec<u8> {
     if payload.len() > MAX_CONTROL_PAYLOAD && kind.is_control_bounded() {
         panic!("control payload too large");
     }
-    let mut out = Vec::with_capacity(2 + HEADER_LEN + payload.len());
+    let mut out = Vec::with_capacity(MAGIC_LEN + HEADER_LEN + payload.len());
     out.extend_from_slice(&PROTOCOL_MAGIC);
     out.extend_from_slice(&PROTOCOL_VERSION.to_be_bytes());
     out.push(kind as u8);
@@ -148,7 +164,7 @@ pub fn encode(kind: RecordKind, sequence: u32, payload: &[u8]) -> Vec<u8> {
 }
 
 pub fn decode(bytes: &[u8]) -> Result<Frame, String> {
-    if bytes.len() < 2 + HEADER_LEN {
+    if bytes.len() < MAGIC_LEN + HEADER_LEN {
         return Err("frame too short".into());
     }
     if &bytes[0..2] != PROTOCOL_MAGIC {
@@ -184,7 +200,7 @@ pub fn decode(bytes: &[u8]) -> Result<Frame, String> {
     Ok(Frame {
         kind,
         sequence,
-        payload: bytes[2 + HEADER_LEN..].to_vec(),
+        payload: bytes[MAGIC_LEN + HEADER_LEN..].to_vec(),
     })
 }
 

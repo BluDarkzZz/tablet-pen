@@ -154,24 +154,26 @@ is required before merging to `main`, pushing, tagging, or publishing.
 - **Protocol byte layout (big-endian throughout):**
   ```
   Offset  Size  Field
-  0       2     Protocol version (u16) — current = 1
-  2       1     Record kind (u8; stable enum 0–7)
-  3       1     Flags (u8)
-  4       2     Reserved (u16, must be 0, validated on decode)
-  6       4     Sequence number (u32)
-  10      4     Payload length (u32)
-  14      N     Payload
+  0       2     Magic bytes 0x54 0x50 ("TP") — frame resynchronization
+  2       2     Protocol version (u16) — current = 1
+  4       1     Record kind (u8; stable enum 0–7)
+  5       1     Flags (u8)
+  6       2     Reserved (u16, must be 0, validated on decode)
+  8       4     Sequence number (u32)
+  12      4     Payload length (u32)
+  16      N     Payload
   ```
-  Rules: version field at bytes 0–1 (consider a fixed magic, e.g. `0x54 0x50`
-  = "TP", for frame resynchronization); stable record-kind enum (Hello=0,
-  Capability=1, Input=2, MediaHeader=3, MediaChunk=4, Control=5, Heartbeat=6,
-  Close=7) — never renumber; reserved bytes zero on send, validated/ignored on
-  receive; payload bounds `MAX_CONTROL_PAYLOAD = 4096` for non-media kinds,
-  MediaChunk exempt; length must exactly match remaining bytes (strict
-  validation); MediaHeader/MediaChunk only enabled when both peers negotiate the
-  video capability via the Capability record — **never enable a record type from
-  protocol version alone** (each optional record type needs its own capability
-  signal); unknown record kinds rejected on decode.
+  Total fixed overhead: `MAGIC_LEN` (2) + `HEADER_LEN` (14) = 16 bytes.
+  Rules: magic bytes `0x54 0x50` at bytes 0–1 for frame resynchronization
+  (the version field alone is not a sync marker); stable record-kind enum
+  (Hello=0, Capability=1, Input=2, MediaHeader=3, MediaChunk=4, Control=5,
+  Heartbeat=6, Close=7) — never renumber; reserved bytes zero on send,
+  validated/ignored on receive; payload bounds `MAX_CONTROL_PAYLOAD = 4096`
+  for non-media kinds, MediaChunk exempt; length must exactly match remaining
+  bytes (strict validation); MediaHeader/MediaChunk only enabled when both
+  peers negotiate the video capability via the Capability record — **never
+  enable a record type from protocol version alone** (each optional record
+  type needs its own capability signal); unknown record kinds rejected on decode.
 - **Rationale:** Matches the existing `crates/engine/src/protocol.rs` draft
   (big-endian fields, stable enum values, length validation, payload bounds)
   and PROJECT_SPEC §3 / legacy PROTOCOL.md rule carried into 1.0. All five
@@ -206,8 +208,9 @@ is required before merging to `main`, pushing, tagging, or publishing.
 - Encoder ABI: Rust FFI boundary to AMF/NVENC/oneVPL/Media Foundation, D3D11
   texture handle export/import across FFI, engine-crate ownership of vendor
   backends without premature micro-crate generalization.
-- Protocol magic bytes: confirm 2-byte magic (`0x54 0x50`) for frame
-  resynchronization vs version + strict length validation alone.
+- Protocol magic bytes: confirmed — 2-byte magic `0x54 0x50` ("TP") at bytes
+  0–1 for frame resynchronization; `MAGIC_LEN = 2`, `HEADER_LEN = 14`, total
+  fixed overhead 16 bytes (see `crates/engine/src/protocol.rs`).
 - QUIC connection migration for USB↔Wi-Fi failover (C05): confirm quinn
   migration satisfies "returns to validated USB without dropping in-flight pen
   strokes" or whether the engine needs its own session-recovery layer.
