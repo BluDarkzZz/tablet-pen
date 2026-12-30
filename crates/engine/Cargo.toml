@@ -19,6 +19,17 @@ tracing = { version = "0.1", optional = true }
 tokio-rustls = { version = "0.26", optional = true }
 rustls-pki-types = { version = "1.12", optional = true }
 
+# Win32/COM/DXGI bindings for the DXGI Desktop Duplication capture backend.
+# Optional and gated behind `capture` because it carries build scripts that
+# require the MSVC linker / Windows SDK, which is not available locally;
+# CI validates on windows-latest via `cargo check --features capture`.
+# Only the feature gates needed by the DXGI backend are enabled.
+windows = { version = "0.59", optional = true, features = [
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+] }
+
 [features]
 # Default: pure-std only (verifiable locally without the MSVC linker).
 default = []
@@ -26,9 +37,9 @@ default = []
 # Listing an optional dependency name here enables that dependency.
 transport = ["tokio", "rustls", "quinn", "bytes", "tracing", "tokio-rustls", "rustls-pki-types"]
 # Enable the screen-capture backend (pure-std trait always; DXGI Desktop
-# Duplication skeleton on Windows). No extra dependencies yet — real COM calls
-# are left for a later slice. Validated by CI on windows-latest.
-capture = []
+# Duplication on Windows). Requires the `windows` crate (Win32/COM/DXGI
+# bindings) which needs the MSVC linker; CI validates on windows-latest.
+capture = ["windows"]
 # Enable the hardware-encode backend (pure-std trait always; AMF skeleton on
 # Windows). No extra dependencies yet — real AMF SDK calls are left for a
 # later slice. Validated by CI on windows-latest.
