@@ -162,7 +162,7 @@ impl Transport for StubTransport {
 mod feature_gated {
     use super::*;
     use bytes::BytesMut;
-    use tokio::io::{AsyncRead, AsyncWrite};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tracing::debug;
 
     // -----------------------------------------------------------------------
@@ -185,7 +185,7 @@ mod feature_gated {
             let (event_tx, event_rx) = tokio::sync::mpsc::channel(EVENT_CHANNEL_CAP);
             let endpoint = quinn::Endpoint::client(
                 "0.0.0.0:0"
-                    .parse()
+                    .parse::<SocketAddr>()
                     .map_err(|e| TransportError::Io(e.to_string()))?,
             )
             .map_err(|e| TransportError::Io(e.to_string()))?;
@@ -252,7 +252,8 @@ mod feature_gated {
         fn connect(
             &mut self,
             peer: PeerAddr,
-        ) -> Pin<Box<dyn std::future::Future<Output = Result<(), TransportError>> + Send>> {
+        ) -> Pin<Box<dyn std::future::Future<Output = Result<(), TransportError>> + Send + '_>>
+        {
             let fut = async move {
                 let peer_addr = *peer
                     .address
@@ -268,9 +269,10 @@ mod feature_gated {
                 Self::spawn_connection_reader(new_conn.clone(), self.event_tx.clone());
                 Self::spawn_datagram_reader(new_conn.clone(), self.event_tx.clone());
 
+                let peer_serial = peer.serial.clone();
                 self.peer = Some(peer);
                 self.connection = Some(new_conn);
-                debug!(transport = "quic", peer = %peer.serial, "QUIC connection established");
+                debug!(transport = "quic", peer = %peer_serial, "QUIC connection established");
                 Ok(())
             };
 
@@ -385,7 +387,7 @@ mod feature_gated {
             let domain = rustls_pki_types::ServerName::try_from("tablet-pen-peer")
                 .map_err(|_| TransportError::Io("invalid server name".into()))?;
             connector
-                .connect(&domain, tcp)
+                .connect(domain, tcp)
                 .await
                 .map_err(|e| TransportError::Io(e.to_string()))
         }
@@ -422,7 +424,8 @@ mod feature_gated {
         fn connect(
             &mut self,
             peer: PeerAddr,
-        ) -> Pin<Box<dyn std::future::Future<Output = Result<(), TransportError>> + Send>> {
+        ) -> Pin<Box<dyn std::future::Future<Output = Result<(), TransportError>> + Send + '_>>
+        {
             let fut = async move {
                 let peer_addr = *peer
                     .address
@@ -435,13 +438,19 @@ mod feature_gated {
                 let control = Self::connect_tls(control_addr, config.clone()).await?;
                 let video = Self::connect_tls(video_addr, config).await?;
 
+                let peer_serial = peer.serial.clone();
+                self.peer = Some(peer);
+                self.control = Some(control);
+                self.video = Some(video);
+
+                // Spawn reader tasks; they take ownership of the streams, so
+                // take them back out of the handle fields.
+                let control = self.control.take().unwrap();
+                let video = self.video.take().unwrap();
                 Self::spawn_reader(control, self.event_tx.clone());
                 Self::spawn_reader(video, self.event_tx.clone());
 
-                self.control = Some(control);
-                self.video = Some(video);
-                self.peer = Some(peer);
-                debug!(transport = "tls", peer = %peer.serial, "TLS connections established");
+                debug!(transport = "tls", peer = %peer_serial, "TLS connections established");
                 Ok(())
             };
 

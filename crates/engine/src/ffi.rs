@@ -349,7 +349,7 @@ pub extern "C" fn tpen_transport_send(
                 {
                     let rt = match tokio::runtime::Runtime::new() {
                         Ok(rt) => rt,
-                        Err(_) => 0,
+                        Err(_) => return 0,
                     };
                     rt.block_on(transport.send(stream as u8, data)).unwrap_or(0)
                 }
