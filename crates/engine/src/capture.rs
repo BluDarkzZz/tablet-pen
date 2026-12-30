@@ -120,6 +120,10 @@ impl Capture for StubCapture {
 // ---------------------------------------------------------------------------
 
 #[cfg(all(feature = "capture", windows))]
+use std::sync::Mutex;
+#[cfg(all(feature = "capture", windows))]
+use windows::core::Interface;
+#[cfg(all(feature = "capture", windows))]
 use windows::Win32::Foundation::HMODULE;
 #[cfg(all(feature = "capture", windows))]
 use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_FEATURE_LEVEL_11_0};
@@ -143,9 +147,38 @@ struct ReleaseFrameGuard<'a>(&'a IDXGIOutputDuplication);
 #[cfg(all(feature = "capture", windows))]
 impl<'a> Drop for ReleaseFrameGuard<'a> {
     fn drop(&mut self) {
-        let _ = self.0.ReleaseFrame();
+        // SAFETY: `ReleaseFrame` must be called exactly once per acquired frame;
+        // the guard guarantees exactly-once execution even if the consumer panics.
+        let _ = unsafe { self.0.ReleaseFrame() };
     }
 }
+
+/// All COM handles owned by a capture session, grouped behind a `Mutex` so
+/// `DxgiCapture` can implement `Send + Sync` (required by the `Capture` trait
+/// and the FFI handle registry).
+///
+/// COM interface pointers wrap `NonNull<c_void>` and are `!Send + !Sync` in
+/// `windows-core 0.59`. We implement `Send` for `DxgiComState` (not `Sync`):
+/// `Mutex<T>` is `Send + Sync` whenever `T: Send`, which gives `DxgiCapture`
+/// both auto traits without a blanket `unsafe impl Sync` on the raw COM types.
+///
+/// # Safety
+///
+/// The COM objects are created and used on the thread that calls `start()`,
+/// but `Mutex` serializes all access. Sending the `Mutex` between threads is
+/// sound because no two threads can touch the COM pointers concurrently, and
+/// the duplication chain is torn down in `stop()` before the session ends.
+#[cfg(all(feature = "capture", windows))]
+struct DxgiComState {
+    factory: Option<IDXGIFactory1>,
+    adapter: Option<IDXGIAdapter>,
+    output: Option<IDXGIOutput>,
+    device: Option<ID3D11Device>,
+    duplication: Option<IDXGIOutputDuplication>,
+}
+
+#[cfg(all(feature = "capture", windows))]
+unsafe impl Send for DxgiComState {}
 
 /// DXGI Desktop Duplication capture backend.
 ///
@@ -156,11 +189,7 @@ pub struct DxgiCapture {
     capturing: bool,
     width: u32,
     height: u32,
-    factory: Option<IDXGIFactory1>,
-    adapter: Option<IDXGIAdapter>,
-    output: Option<IDXGIOutput>,
-    device: Option<ID3D11Device>,
-    duplication: Option<IDXGIOutputDuplication>,
+    com: Mutex<DxgiComState>,
 }
 
 #[cfg(all(feature = "capture", windows))]
@@ -170,11 +199,13 @@ impl DxgiCapture {
             capturing: false,
             width: 0,
             height: 0,
-            factory: None,
-            adapter: None,
-            output: None,
-            device: None,
-            duplication: None,
+            com: Mutex::new(DxgiComState {
+                factory: None,
+                adapter: None,
+                output: None,
+                device: None,
+                duplication: None,
+            }),
         }
     }
 
@@ -219,17 +250,21 @@ impl DxgiCapture {
 
         let mut device: Option<ID3D11Device> = None;
         let mut context: Option<ID3D11DeviceContext> = None;
-        D3D11CreateDevice(
-            None,
-            D3D_DRIVER_TYPE_HARDWARE,
-            HMODULE(core::ptr::null_mut()),
-            D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-            &[D3D_FEATURE_LEVEL_11_0],
-            D3D11_SDK_VERSION,
-            Some(&mut device),
-            None,
-            Some(&mut context),
-        )
+        // SAFETY: D3D11CreateDevice is a pure COM factory function; all pointer
+        // arguments are valid output slots, and the feature-level slice is non-empty.
+        unsafe {
+            D3D11CreateDevice(
+                None,
+                D3D_DRIVER_TYPE_HARDWARE,
+                HMODULE(core::ptr::null_mut()),
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                Some(&[D3D_FEATURE_LEVEL_11_0]),
+                D3D11_SDK_VERSION,
+                Some(&mut device),
+                None,
+                Some(&mut context),
+            )
+        }
         .map_err(|_| CaptureError::DuplicationFailed)?;
         // The immediate context isn't needed by duplication itself; only the
         // device (which the duplication object references) must stay alive.
@@ -243,11 +278,16 @@ impl DxgiCapture {
             .DuplicateOutput(device.clone())
             .map_err(|_| CaptureError::DuplicationFailed)?;
 
-        self.factory = Some(factory);
-        self.adapter = Some(adapter);
-        self.output = Some(output);
-        self.device = Some(device);
-        self.duplication = Some(duplication);
+        let mut com = self
+            .com
+            .lock()
+            .map_err(|_| CaptureError::DuplicationFailed)?;
+        com.factory = Some(factory);
+        com.adapter = Some(adapter);
+        com.output = Some(output);
+        com.device = Some(device);
+        com.duplication = Some(duplication);
+        drop(com);
         self.capturing = true;
         self.width = dimensions.0;
         self.height = dimensions.1;
@@ -266,11 +306,16 @@ impl Capture for DxgiCapture {
 
     fn stop(&mut self) -> Result<(), CaptureError> {
         // Release duplication before the device and output it depends on.
-        self.duplication = None;
-        self.device = None;
-        self.output = None;
-        self.adapter = None;
-        self.factory = None;
+        let mut com = self
+            .com
+            .lock()
+            .map_err(|_| CaptureError::DuplicationFailed)?;
+        com.duplication = None;
+        com.device = None;
+        com.output = None;
+        com.adapter = None;
+        com.factory = None;
+        drop(com);
         self.capturing = false;
         self.width = 0;
         self.height = 0;
@@ -284,18 +329,30 @@ impl Capture for DxgiCapture {
         if !self.capturing {
             return Poll::Pending;
         }
-        let Some(duplication) = self.duplication.as_ref() else {
+        // Clone the duplication handle out of the mutex so we don't hold the
+        // lock across `AcquireNextFrame` (and so `stop()` / `initialize()` in
+        // the `ACCESS_LOST` path can't deadlock on it).
+        let duplication = {
+            let com = self
+                .com
+                .lock()
+                .map_err(|_| CaptureError::DuplicationFailed)?;
+            com.duplication.clone()
+        };
+        let Some(duplication) = duplication else {
             return Poll::Ready(Some(Err(CaptureError::NotInitialized)));
         };
 
         let mut frame_info = DXGI_OUTDUPL_FRAME_INFO::default();
         let mut desktop_resource: Option<IDXGIResource> = None;
-        match duplication.AcquireNextFrame(0, &mut frame_info, &mut desktop_resource) {
+        // SAFETY: `AcquireNextFrame` is a COM method on a valid interface
+        // pointer; the desktop resource is released immediately after.
+        match unsafe { duplication.AcquireNextFrame(0, &mut frame_info, &mut desktop_resource) } {
             Ok(()) => {
                 // Release the desktop texture before releasing the frame.
                 drop(desktop_resource);
                 // Guarantee ReleaseFrame even if the consumer panics.
-                let _guard = ReleaseFrameGuard(duplication);
+                let _guard = ReleaseFrameGuard(&duplication);
                 let timestamp_ms = SystemTime::now()
                     .duration_since(UNIX_EPOCH)
                     .map(|duration| duration.as_millis() as u64)
@@ -308,9 +365,8 @@ impl Capture for DxgiCapture {
             }
             Err(error) if error.code() == DXGI_ERROR_WAIT_TIMEOUT => Poll::Pending,
             Err(error) if error.code() == DXGI_ERROR_ACCESS_LOST => {
-                // The output disappeared (unplug, mode change): end the shared
-                // borrow, tear down, and rebuild the duplication chain.
-                drop(duplication);
+                // The output disappeared (unplug, mode change): tear down and
+                // rebuild the duplication chain.
                 let _ = self.stop();
                 if self.initialize().is_ok() {
                     Poll::Pending

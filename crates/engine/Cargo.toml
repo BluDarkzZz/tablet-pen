@@ -26,6 +26,8 @@ rustls-pki-types = { version = "1.12", optional = true }
 # Only the feature gates needed by the DXGI backend are enabled.
 windows = { version = "0.59", optional = true, features = [
     "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi",
     "Win32_Graphics_Direct3D",
     "Win32_Graphics_Direct3D11",
 ] }
