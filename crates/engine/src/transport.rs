@@ -176,7 +176,10 @@ mod feature_gated {
 
     pub struct QuicTransport {
         peer: Option<PeerAddr>,
-        endpoint: quinn::Endpoint,
+        // Created lazily on first connect so constructing a transport never
+        // does socket I/O and never fails for lack of a usable network
+        // interface.
+        endpoint: Option<quinn::Endpoint>,
         connection: Arc<Mutex<Option<quinn::Connection>>>,
         event_tx: tokio::sync::mpsc::Sender<Result<TransportEvent, TransportError>>,
         event_rx: tokio::sync::mpsc::Receiver<Result<TransportEvent, TransportError>>,
@@ -185,15 +188,9 @@ mod feature_gated {
     impl QuicTransport {
         pub fn new() -> Result<Self, TransportError> {
             let (event_tx, event_rx) = tokio::sync::mpsc::channel(EVENT_CHANNEL_CAP);
-            let endpoint = quinn::Endpoint::client(
-                "0.0.0.0:0"
-                    .parse::<SocketAddr>()
-                    .map_err(|e| TransportError::Io(e.to_string()))?,
-            )
-            .map_err(|e| TransportError::Io(e.to_string()))?;
             Ok(Self {
                 peer: None,
-                endpoint,
+                endpoint: None,
                 connection: Arc::new(Mutex::new(None)),
                 event_tx,
                 event_rx,
@@ -255,10 +252,19 @@ mod feature_gated {
             &mut self,
             peer: PeerAddr,
         ) -> Pin<Box<dyn std::future::Future<Output = Result<(), TransportError>> + Send>> {
-            // Extract owned/cloneable handles before the future so it captures
-            // no `&mut self` and can be `'static`. `peer` is stored synchronously;
+            // Lazily bind the QUIC endpoint on first connect so constructing a
+            // transport never does socket I/O and never fails for lack of a
+            // usable network interface. `peer` is stored synchronously;
             // the connection is stored into the mutex after the handshake.
-            let endpoint = self.endpoint.clone();
+            if self.endpoint.is_none() {
+                let bind = "0.0.0.0:0"
+                    .parse::<SocketAddr>()
+                    .map_err(|e| TransportError::Io(e.to_string()))?;
+                self.endpoint = Some(
+                    quinn::Endpoint::client(bind).map_err(|e| TransportError::Io(e.to_string()))?,
+                );
+            }
+            let endpoint = self.endpoint.as_ref().unwrap().clone();
             let connection = self.connection.clone();
             let event_tx = self.event_tx.clone();
             let peer_address = peer.address;
