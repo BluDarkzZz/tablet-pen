@@ -257,12 +257,18 @@ mod feature_gated {
             // usable network interface. `peer` is stored synchronously;
             // the connection is stored into the mutex after the handshake.
             if self.endpoint.is_none() {
-                let bind = "0.0.0.0:0"
-                    .parse::<SocketAddr>()
-                    .map_err(|e| TransportError::Io(e.to_string()))?;
-                self.endpoint = Some(
-                    quinn::Endpoint::client(bind).map_err(|e| TransportError::Io(e.to_string()))?,
-                );
+                let bind = match "0.0.0.0:0".parse::<SocketAddr>() {
+                    Ok(bind) => bind,
+                    Err(e) => {
+                        return Box::pin(std::future::ready(Err(TransportError::Io(e.to_string()))))
+                    }
+                };
+                self.endpoint = match quinn::Endpoint::client(bind) {
+                    Ok(endpoint) => Some(endpoint),
+                    Err(e) => {
+                        return Box::pin(std::future::ready(Err(TransportError::Io(e.to_string()))))
+                    }
+                };
             }
             let endpoint = self.endpoint.as_ref().unwrap().clone();
             let connection = self.connection.clone();
