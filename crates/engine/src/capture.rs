@@ -213,12 +213,15 @@ impl DxgiCapture {
     /// an output attached to the desktop, a D3D11 device, and the output
     /// duplication object. Leaves `self` untouched on failure.
     fn initialize(&mut self) -> Result<(), CaptureError> {
-        let factory =
+        // SAFETY: `CreateDXGIFactory1` is a pure COM factory function; the IID is
+        // correct for `IDXGIFactory1` and the output pointer is a valid slot.
+        let factory = unsafe {
             CreateDXGIFactory1::<IDXGIFactory1>().map_err(|_| CaptureError::DuplicationFailed)?;
+        };
 
         let mut adapter: Option<IDXGIAdapter> = None;
         for index in 0u32.. {
-            match factory.EnumAdapters(index) {
+            match unsafe { factory.EnumAdapters(index) } {
                 Ok(candidate) => adapter = Some(candidate),
                 Err(error) if error.code() == DXGI_ERROR_NOT_FOUND => break,
                 Err(_) => return Err(CaptureError::DuplicationFailed),
@@ -229,8 +232,8 @@ impl DxgiCapture {
         let mut output: Option<IDXGIOutput> = None;
         let mut dimensions = (0u32, 0u32);
         for index in 0u32.. {
-            match adapter.EnumOutputs(index) {
-                Ok(candidate) => match candidate.GetDesc() {
+            match unsafe { adapter.EnumOutputs(index) } {
+                Ok(candidate) => match unsafe { candidate.GetDesc() } {
                     Ok(desc) if desc.AttachedToDesktop.as_bool() => {
                         output = Some(candidate);
                         dimensions = (
@@ -274,9 +277,13 @@ impl DxgiCapture {
         let output1 = output
             .cast::<IDXGIOutput1>()
             .map_err(|_| CaptureError::DuplicationFailed)?;
-        let duplication = output1
-            .DuplicateOutput(&device)
-            .map_err(|_| CaptureError::DuplicationFailed)?;
+        // SAFETY: `DuplicateOutput` is a COM method on a valid `IDXGIOutput1`
+        // interface; `&device` is a live `ID3D11Device` reference.
+        let duplication = unsafe {
+            output1
+                .DuplicateOutput(&device)
+                .map_err(|_| CaptureError::DuplicationFailed)?
+        };
 
         let mut com = self
             .com
